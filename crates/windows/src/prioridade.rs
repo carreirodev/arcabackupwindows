@@ -21,8 +21,8 @@ pub fn do_processador() -> io::Result<()> {
 /// O que for lido ou gravado por este arquivo espera os outros programas. É um
 /// pedido, e o disco pode não atender: quem chama segue adiante se falhar.
 ///
-/// O nível `VeryLow` não serve: medido, deixou a gravação umas cinco vezes mais
-/// lenta que o `Low`, sem deixar os outros programas mais livres.
+/// O nível `VeryLow`, medido, não deixou os outros programas mais livres que o
+/// `Low`, e numa de duas medidas a gravação caiu de 124 para 28 MB/s.
 pub(crate) fn do_disco(arquivo: &File) -> io::Result<()> {
     /// A documentação exige alinhamento de 8 bytes.
     #[repr(C, align(8))]

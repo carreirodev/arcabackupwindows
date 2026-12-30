@@ -74,7 +74,7 @@ disco da origem.
 | Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk`, `qemu-img` e `zstd` |
 | Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
 | Windows Server, a cada envio | Disco virtual com BitLocker de verdade: a imagem sai decifrada e igual, e partição travada ou no meio da criptografia é recusada ([testes/prova-bitlocker.ps1](testes/prova-bitlocker.ps1)). Ainda não foi testado com o disco de um Windows inteiro |
-| Windows Server, 30/12/2026 | Outro programa lendo pedaços pequenos do mesmo disco durante `arca descompactar`. Antes da correção, a espera típica foi de 4 ms numa medida e de 533 ms noutra; depois, 6 ms nas duas. Ainda não foi medido num computador comum |
+| Windows Server, 30/12/2026 | Outro programa lendo pedaços pequenos do mesmo disco durante `arca descompactar`. Em C:, antes da correção, a espera típica foi de 4 ms em duas medidas e de 533 ms em outras duas; depois, de 4 a 6 ms nas quatro. Ainda não foi medido num computador comum |
 | Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: aprovado, e aprovado de novo depois do teste abaixo (30/12/2026) |
 | Hyper-V no Windows Pro | O Windows dessa imagem iniciou até a tela de entrada, sem rede ([testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1)) |
 | Windows Pro, disco físico, com compressão | Um backup completo do mesmo disco: 194 GB viraram 104 GB, aprovado (30/12/2026). O Windows dessa imagem não foi iniciado; o teste de inicialização acima foi com a imagem sem compressão |
