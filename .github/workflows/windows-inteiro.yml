@@ -1,0 +1,45 @@
+# Demora mais e baixa uns 7 GB, então não roda a cada envio: só na versão
+# principal, quando a própria prova muda, ou à mão.
+name: Windows inteiro
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - testes/prova-windows-inteiro.ps1
+      - testes/comum.ps1
+      - .github/workflows/windows-inteiro.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prova:
+    name: Windows inteiro com BitLocker, queda de energia e inicialização
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      # Windows Server 2025, avaliação. O link é o da página da Microsoft:
+      # https://www.microsoft.com/en-us/evalcenter/download-windows-server-2025
+      ISO: https://go.microsoft.com/fwlink/?linkid=2345730&clcid=0x409&culture=en-us&country=us
+    steps:
+      - uses: actions/checkout@v7
+      - name: Baixar o Windows e compilar o Arca
+        shell: pwsh
+        run: |
+          $baixar = Start-Process curl.exe -PassThru -NoNewWindow -ArgumentList '-sSfL', '--retry', '3', '-o', 'D:\server.iso', "`"$env:ISO`""
+          $null = $baixar.Handle
+          cargo build --locked --release --bin arca
+          if ($LASTEXITCODE) { exit 1 }
+          $baixar.WaitForExit()
+          if ($baixar.ExitCode) { throw "o download falhou: $($baixar.ExitCode)" }
+          "{0:N1} GB" -f ((Get-Item D:\server.iso).Length / 1GB)
+      - name: Prova
+        shell: powershell
+        run: testes\prova-windows-inteiro.ps1 -Arca target\release\arca.exe -Iso D:\server.iso -Trabalho D:\prova

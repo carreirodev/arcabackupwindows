@@ -8,6 +8,8 @@ function Exigir($condicao, $t) {
 # As respostas sao o que alguem digitaria, uma por linha.
 function Rodar([int] $esperado, [string[]] $argumentos, [string[]] $respostas = @()) {
     Write-Host "> arca $($argumentos -join ' ')"
+    # No PowerShell 5.1, com 'Stop', uma linha de erro do arca pararia o script.
+    $ErrorActionPreference = 'Continue'
     $respostas | & $Arca @argumentos 2>&1 | ForEach-Object { "$_" } |
         Tee-Object -Variable saida | Out-Host
     Exigir ($LASTEXITCODE -eq $esperado) "codigo de saida $esperado"

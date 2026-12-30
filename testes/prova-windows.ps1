@@ -120,7 +120,9 @@ Exigir (-not (Test-Path (Join-Path $imagens 'morto.vhdx.zst'))) 'nao ha arquivo 
 $relogio = [Diagnostics.Stopwatch]::StartNew()
 while ((Sombras) -ne $antes -and $relogio.Elapsed.TotalMinutes -lt 15) { Start-Sleep 2 }
 Exigir ((Sombras) -eq $antes) "o Windows apagou a foto sozinho em $([int]$relogio.Elapsed.TotalSeconds) s"
-Remove-Item $parcial -ErrorAction SilentlyContinue
+$s = Rodar 4 @('backup', '--disco', "$n", '--para', $imagens) 'nao'
+Exigir ($s -match 'interrompido') 'o backup seguinte aponta o que sobrou'
+Remove-Item $parcial
 
 Passo 'Destino que enche no meio da copia'
 $tamanho = (Get-Item $imagem).Length

@@ -11,7 +11,7 @@ use arca_motor::erro::{CopiaGpt, DefeitoGpt, Erro, Recusa, Resultado};
 use arca_motor::ficha::{Ficha, Forma};
 use arca_motor::fonte::{Fonte, ler_trecho};
 use arca_motor::gpt;
-use arca_motor::imagem::{Ambiente, Etapa, Feito, Pedido, criar};
+use arca_motor::imagem::{Ambiente, Etapa, Feito, Pedido, criar, sobras};
 use arca_motor::ntfs::Motivo;
 use arca_motor::plano::{Alcance, Foto, Origem, Plano, montar};
 use arca_motor::protecao::Impedimento;
@@ -683,4 +683,25 @@ fn tabela_com_defeito_e_recusada() {
             e => panic!("byte {byte}: {e}"),
         }
     }
+}
+
+#[test]
+fn acha_o_que_sobrou_de_um_backup_interrompido() {
+    let pasta = Pasta::nova();
+    assert!(sobras(&pasta).unwrap().is_empty());
+    for (nome, tam) in [
+        ("b.vhdx.zst.parcial", 7),
+        ("a.vhdx.parcial", 3),
+        ("boa.vhdx.zst", 1),
+        ("boa.ficha.txt", 1),
+        ("outro.parcial", 1),
+        ("ruim.vhdx.zst.reprovada", 1),
+    ] {
+        std::fs::write(pasta.join(nome), vec![0; tam]).unwrap();
+    }
+    let esperado = [
+        (pasta.join("a.vhdx.parcial"), 3),
+        (pasta.join("b.vhdx.zst.parcial"), 7),
+    ];
+    assert_eq!(sobras(&pasta).unwrap(), esperado);
 }

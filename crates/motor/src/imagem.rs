@@ -123,6 +123,23 @@ pub fn criar(
     })
 }
 
+/// O que ficou de backups interrompidos por falta de luz ou por um programa
+/// morto, com o tamanho de cada um. Também acha o de um backup em andamento,
+/// então só o usuário pode dizer se é para apagar.
+pub fn sobras(pasta: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
+    let mut achadas = vec![];
+    for item in std::fs::read_dir(pasta)? {
+        let item = item?;
+        let nome = item.file_name();
+        let nome = nome.to_string_lossy();
+        if nome.ends_with(".vhdx.zst.parcial") || nome.ends_with(".vhdx.parcial") {
+            achadas.push((item.path(), item.metadata()?.len()));
+        }
+    }
+    achadas.sort();
+    Ok(achadas)
+}
+
 pub(crate) fn recusar_existentes(caminhos: &[&PathBuf]) -> Resultado<()> {
     for c in caminhos {
         if c.try_exists().map_err(Erro::Gravacao)? {

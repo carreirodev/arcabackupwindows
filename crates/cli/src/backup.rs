@@ -6,7 +6,7 @@ use arca_motor::Erro;
 use arca_motor::copia::estimar;
 use arca_motor::erro::Recusa;
 use arca_motor::gpt::{self, Gpt, Particao};
-use arca_motor::imagem::{Ambiente, Etapa, Pedido, criar};
+use arca_motor::imagem::{Ambiente, Etapa, Pedido, criar, sobras};
 use arca_motor::plano::{Alcance, identificar, montar};
 use arca_motor::protecao::{Estado, avaliar};
 use arca_motor::vhdx::Geometria;
@@ -19,6 +19,7 @@ use arca_windows::protecao::{self, Estados};
 use arca_windows::volume::{self, RecusaDestino, Volume};
 use arca_windows::vss::Fotos;
 use std::io::{self, Write};
+use std::path::Path;
 
 /// Tudo que muda no disco durante a cópia ocupa espaço nele, para a foto
 /// continuar igual. Estes limites são prudência, e não regra do Windows.
@@ -63,6 +64,7 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
     let estado_do_destino = estados.as_ref().map(|e| e.de(&destino));
     mostrar_protecao_do_destino(&estado_do_destino);
     mostrar_onedrive(numero);
+    mostrar_sobras(&p.pasta);
     for v in &com_foto {
         let onde = v.caminhos.join(" ");
         if v.livre < LIVRE_MINIMO {
@@ -88,7 +90,10 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
     // K-3: cada confirmação é uma pergunta.
     let aceitou = (protegidas.is_empty()
         || p.sem_criptografia
-        || perguntar("Digite sem criptografia para aceitar: ", "sem criptografia")?)
+        || perguntar(
+            "Se você aceita, digite as palavras \"sem criptografia\": ",
+            "sem criptografia",
+        )?)
         && (p.sim || perguntar("Digite sim para começar: ", "sim")?);
     if !aceitou {
         println!("Nada foi feito.");
@@ -285,6 +290,19 @@ fn mostrar_onedrive(disco: u32) {
         println!(
             "Para deixá-los só na nuvem: espere o OneDrive terminar de sincronizar, clique com o\n\
              botão direito na pasta dele, escolha \"Liberar espaço\" e repita este comando."
+        );
+    }
+}
+
+fn mostrar_sobras(pasta: &Path) {
+    // Se a pasta não abre, o backup vai dizer por quê.
+    for (arquivo, bytes) in sobras(pasta).unwrap_or_default() {
+        println!(
+            "\nAviso: há um resto de backup interrompido, de {}:\n\
+             {}\n\
+             Não serve para restaurar. Se nenhum outro backup estiver em andamento, apague-o.",
+            tamanho(bytes),
+            arquivo.display()
         );
     }
 }
