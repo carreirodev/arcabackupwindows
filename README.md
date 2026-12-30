@@ -5,3 +5,49 @@ Programa para Windows que copia o disco inteiro do computador para um arquivo,
 
 > **Fase 0: prova da ideia.** Por enquanto o Arca só funciona por comandos e
 > **ainda não restaura**. Não use como único backup.
+
+## Comandos
+
+Abra o Terminal como administrador (menu Iniciar, procure por Terminal, botão
+direito, "Executar como administrador").
+
+Ver os discos do computador, sem alterar nada:
+
+```
+arca discos
+```
+
+Copiar o disco do Windows para uma pasta num disco externo:
+
+```
+arca backup --para E:\Imagens
+```
+
+Conferir de novo uma imagem antiga:
+
+```
+arca conferir "E:\Imagens\Arca 2026-12-30 14-00-00.vhdx"
+```
+
+## O que esta versão recusa
+
+Disco MBR, BIOS antiga, disco dinâmico, Storage Spaces, disco com BitLocker, e
+destino em rede, em FAT32 ou no mesmo disco da origem.
+
+## O que foi testado, e onde
+
+| Onde | O quê |
+|---|---|
+| Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk` e `qemu-img` |
+| Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
+| Windows Home e Pro | Ainda não |
+| Disco físico | Ainda não |
+| Iniciar o Windows de uma imagem | Ainda não |
+
+## Como o código está dividido
+
+| Pasta | Papel |
+|---|---|
+| `crates/motor` | GPT, NTFS, VHDX, cópia e conferência. Não conhece o Windows |
+| `crates/windows` | Discos, volumes e fotos do Windows. Só abre dispositivos para leitura |
+| `crates/cli` | Os comandos e as frases |

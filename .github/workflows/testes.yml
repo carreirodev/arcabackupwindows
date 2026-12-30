@@ -1,0 +1,50 @@
+name: Testes
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  motor:
+    name: Motor (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y ntfs-3g gdisk qemu-utils
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  windows:
+    name: Windows, de ponta a ponta
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # O programa não depende de nenhuma DLL que precise ser instalada antes.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bin arca --example disco_vazio
+      - name: Prova com setor de 512
+        shell: pwsh
+        run: testes\prova-windows.ps1 -Arca target\release\arca.exe -DiscoVazio target\release\examples\disco_vazio.exe -Trabalho C:\prova512 -Setor 512
+      - name: Prova com setor de 4096
+        shell: pwsh
+        run: testes\prova-windows.ps1 -Arca target\release\arca.exe -DiscoVazio target\release\examples\disco_vazio.exe -Trabalho C:\prova4096 -Setor 4096
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arca-windows
+          path: target/release/arca.exe
