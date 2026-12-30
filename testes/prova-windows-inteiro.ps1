@@ -140,13 +140,31 @@ $estado = {
         Where-Object DriveLetter -eq 'C:'
     "$($v.ConversionStatus)/$($v.ProtectionStatus)"
 }
-Dentro 'ArcaProva' {
-    # A saida traz a chave de recuperacao, entao nao aparece.
-    manage-bde -protectors -add C: -tpm | Out-Null
-    manage-bde -on C: -RecoveryPassword -UsedSpaceOnly -SkipHardwareTest | Out-Null
+# O recurso foi ligado com o Windows desligado, e pode faltar um reinicio.
+$recurso = Dentro 'ArcaProva' { "$((Get-WindowsOptionalFeature -Online -FeatureName BitLocker).State)" }
+Write-Host "recurso BitLocker: $recurso"
+if ($recurso -ne 'Enabled') {
+    Stop-VM -Name 'ArcaProva' -Force
+    Start-VM -Name 'ArcaProva'
+    Esperar-Windows 'ArcaProva' 10
+    Dentro 'ArcaProva' $ligarDestino
 }
-$fim = (Get-Date).AddMinutes(10)
+$saida = Dentro 'ArcaProva' {
+    $ErrorActionPreference = 'Continue'
+    Get-WindowsOptionalFeature -Online -FeatureName BitLocker | Format-List FeatureName, State
+    $fim = (Get-Date).AddMinutes(2)
+    while (-not (Get-Tpm).TpmReady -and (Get-Date) -lt $fim) { Start-Sleep 5 }
+    Get-Tpm | Format-List TpmPresent, TpmReady, TpmEnabled, TpmActivated, TpmOwned
+    manage-bde -protectors -add C: -tpm 2>&1
+    manage-bde -on C: -RecoveryPassword -UsedSpaceOnly -SkipHardwareTest 2>&1
+    Start-Sleep 5
+    manage-bde -status C: 2>&1
+} | Out-String
+# A chave de recuperacao do disco de teste nao aparece nem aqui.
+Write-Host ($saida -replace '\d{6}(-\d{6})+', '(chave)')
+$fim = (Get-Date).AddMinutes(5)
 while ((Dentro 'ArcaProva' $estado) -ne '1/1' -and (Get-Date) -lt $fim) { Start-Sleep 5 }
+Write-Host "estado: $(Dentro 'ArcaProva' $estado)"
 Exigir ((Dentro 'ArcaProva' $estado) -eq '1/1') 'C: cifrado, com a protecao ligada'
 
 # O que o Arca escreve sai em UTF-8; aqui so interessa o texto sem acento.
