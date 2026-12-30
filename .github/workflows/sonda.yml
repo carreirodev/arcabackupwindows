@@ -1,0 +1,47 @@
+# Temporário: descobre se a máquina do GitHub consegue proteger um disco virtual
+# com BitLocker sem reiniciar. Sai antes de juntar.
+name: Sonda
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  bitlocker:
+    name: Sonda do BitLocker
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function P($t) { Write-Host "`n=== $t" }
+          P 'antes'
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-WindowsFeature BitLocker*, EnhancedStorage | Format-Table Name, InstallState | Out-Host
+          sc.exe query fvevol | Out-Host
+          Get-Command manage-bde, Enable-BitLocker -ErrorAction SilentlyContinue | Format-Table Name, Source | Out-Host
+          Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption Win32_EncryptableVolume 2>&1 | Out-Host
+          P 'instalar'
+          Install-WindowsFeature BitLocker -IncludeAllSubFeature -IncludeManagementTools | Format-List | Out-Host
+          sc.exe query fvevol | Out-Host
+          P 'volume'
+          "create vdisk file=C:\b.vhdx maximum=1024 type=expandable" | diskpart | Out-Host
+          $d = Mount-DiskImage C:\b.vhdx -NoDriveLetter -PassThru | Get-DiskImage
+          Initialize-Disk $d.Number -PartitionStyle GPT
+          New-Partition -DiskNumber $d.Number -UseMaximumSize -DriveLetter S | Format-Volume -FileSystem NTFS -Force | Out-Host
+          Set-Content S:\a.txt ('conteudo ' * 100000)
+          P 'proteger'
+          Import-Module BitLocker
+          Enable-BitLocker S: -RecoveryPasswordProtector -UsedSpaceOnly -SkipHardwareTest 2>&1 | Out-Null
+          manage-bde -status S: | Out-Host
+          Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption Win32_EncryptableVolume | Format-List DriveLetter, ProtectionStatus, ConversionStatus, EncryptionMethod, VolumeType | Out-Host
+          P 'setor de boot do disco e do volume'
+          foreach ($c in "\\.\PhysicalDrive$($d.Number)", '\\.\S:') {
+              $f = [IO.File]::Open($c, 'Open', 'Read', 'ReadWrite')
+              $o = if ($c -like '*Physical*') { (Get-Partition -DriveLetter S).Offset } else { 0 }
+              $null = $f.Seek($o, 'Begin'); $b = [byte[]]::new(512); $null = $f.Read($b, 0, 512); $f.Close()
+              "$c : $([Text.Encoding]::ASCII.GetString($b, 3, 8))"
+          }
+          exit 0
