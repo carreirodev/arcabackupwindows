@@ -54,7 +54,7 @@ destino em rede, em FAT32 ou no mesmo disco da origem.
 | Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
 | Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: aprovado, e aprovado de novo depois do teste abaixo (30/12/2026) |
 | Hyper-V no Windows Pro | O Windows dessa imagem iniciou até a tela de entrada, sem rede ([testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1)) |
-| Imagem comprimida num disco físico | Ainda não: os dois testes acima foram com a imagem sem compressão da fase 0 |
+| Windows Pro, disco físico, com compressão | Um backup completo do mesmo disco: 194 GB viraram 104 GB, aprovado (30/12/2026). O Windows dessa imagem não foi iniciado; o teste de inicialização acima foi com a imagem sem compressão |
 | Windows Home | Ainda não |
 | Devolver uma imagem a um disco | Ainda não: a restauração não existe |
 
