@@ -361,8 +361,11 @@ fn destino_que_enche_no_meio_derruba_a_copia_sem_travar() {
         )
     };
     let tamanho = copiar(usize::MAX).unwrap().gravada.tamanho as usize;
-    assert!(copiar(tamanho).is_ok());
-    for cabe in [0, 100, tamanho / 2, tamanho - 1] {
+    // Cada imagem sorteia os próprios identificadores, e eles não comprimem
+    // sempre igual: o tamanho varia uns poucos bytes de uma cópia para outra.
+    let variacao = 64;
+    assert!(copiar(tamanho + variacao).is_ok());
+    for cabe in [0, 100, tamanho / 2, tamanho - variacao] {
         let Err(Erro::Gravacao(e)) = copiar(cabe) else {
             panic!("coube em {cabe} de {tamanho}")
         };
