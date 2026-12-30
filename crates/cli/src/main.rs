@@ -77,6 +77,10 @@ fn main() -> ExitCode {
     if ctrlc::set_handler(|| CANCELAR.store(true, Ordering::Relaxed)).is_err() {
         eprintln!("Aviso: o Ctrl+C vai interromper o programa sem limpar o arquivo parcial.");
     }
+    // Só `ajuda` e `discos` são rápidos demais para isto importar. Se falhar, o
+    // Arca funciona igual, só cede menos a vez.
+    #[cfg(windows)]
+    let _ = arca_windows::prioridade::do_processador();
     let r = match comando {
         Comando::Ajuda => {
             print!("{AJUDA}");

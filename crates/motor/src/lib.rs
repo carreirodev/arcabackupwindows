@@ -17,6 +17,7 @@ mod esteira;
 pub mod ficha;
 pub mod fonte;
 pub mod gpt;
+pub mod gravacao;
 pub mod imagem;
 pub mod ntfs;
 pub mod plano;

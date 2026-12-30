@@ -10,6 +10,7 @@ mod com;
 pub mod disco;
 pub mod energia;
 pub mod onedrive;
+pub mod prioridade;
 pub mod protecao;
 mod sistema;
 pub mod volume;

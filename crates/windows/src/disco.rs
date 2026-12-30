@@ -1,5 +1,6 @@
 //! Discos físicos: listar (B-1) e ler.
 
+use crate::prioridade;
 use crate::sistema::*;
 use arca_motor::fonte::Fonte;
 use std::fs::File;
@@ -129,6 +130,7 @@ impl DiscoFisico {
     pub fn abrir(disco: &Disco) -> Result<Self, Falha> {
         let arquivo =
             abrir_para_ler(&caminho(disco.numero)).map_err(|e| Falha::de("abrir o disco", e))?;
+        prioridade::do_disco(&arquivo);
         Ok(Self {
             arquivo,
             tamanho: disco.tamanho,

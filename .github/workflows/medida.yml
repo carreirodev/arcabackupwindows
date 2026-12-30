@@ -1,0 +1,99 @@
+# Temporário: mede quanto o Arca atrapalha outro programa no mesmo disco. Sai
+# antes de juntar.
+name: Medida
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  medida:
+    name: Medida de convivência
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - shell: pwsh
+        run: |
+          cargo build --locked --release --bin arca; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\arca.exe C:\novo.exe
+          git worktree add D:\antes origin/main
+          Set-Location D:\antes
+          cargo build --locked --release --bin arca; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\arca.exe C:\antigo.exe
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @'
+          using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Threading;
+          public static class Sonda {
+            const FileOptions Cru = (FileOptions)0x20000000 | FileOptions.WriteThrough;
+            public static void Preparar(string arq) {
+              var b = new byte[1 << 20]; new Random(1).NextBytes(b);
+              using (var f = File.Create(arq)) for (int i = 0; i < 1024; i++) f.Write(b, 0, b.Length);
+            }
+            // Le e grava 4 KB, como um programa comum, e anota a demora de cada um.
+            public static string Medir(string arq, double segundos) {
+              var l = new List<double>(); var g = new List<double>(); var r = new Random(2);
+              IntPtr p = System.Runtime.InteropServices.Marshal.AllocHGlobal(8192);
+              long a = ((long)p + 4095) & ~4095L;
+              using (var h = File.OpenHandle(arq, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, Cru)) {
+                var t = Stopwatch.StartNew(); var c = new Stopwatch();
+                while (t.Elapsed.TotalSeconds < segundos) {
+                  unsafe {
+                    var m = new Span<byte>((void*)a, 4096);
+                    c.Restart(); RandomAccess.Read(h, m, 4096L * r.Next(262144)); l.Add(c.Elapsed.TotalMilliseconds);
+                    c.Restart(); RandomAccess.Write(h, m, 4096L * r.Next(262144)); g.Add(c.Elapsed.TotalMilliseconds);
+                  }
+                  Thread.Sleep(10);
+                }
+              }
+              return "ler " + Resumo(l) + " | gravar " + Resumo(g);
+            }
+            static string Resumo(List<double> v) {
+              v.Sort(); Func<double, string> q = x => v[(int)((v.Count - 1) * x)].ToString("0.0");
+              return "n=" + v.Count + " p50=" + q(.5) + " p95=" + q(.95) + " p99=" + q(.99) + " max=" + q(1) + " ms";
+            }
+          }
+          '@ -CompilerOptions '/unsafe'
+          . .\testes\comum.ps1
+          "create vdisk file=D:\o.vhdx maximum=13000 type=expandable" | diskpart | Out-Null
+          $n = Montar 'D:\o.vhdx' ReadWrite
+          Initialize-Disk $n -PartitionStyle GPT
+          New-Partition -DiskNumber $n -UseMaximumSize -DriveLetter S | Format-Volume -FileSystem NTFS -Force | Out-Null
+          $b = [byte[]]::new(200MB); $s = [Random]::new(3)
+          $f = [IO.File]::Create('S:\x.bin')
+          foreach ($i in 1..58) { $s.NextBytes($b); $f.Write($b, 0, $b.Length) }
+          $f.Close()
+          New-Item -ItemType Directory D:\img | Out-Null
+          C:\novo.exe backup --disco $n --para D:\img --nome m --sim | Select-Object -Last 6
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($disco in 'C', 'D') {
+              $arq = "${disco}:\sonda.bin"
+              [Sonda]::Preparar($arq)
+              Start-Sleep 5
+              Write-Host "`n=== disco ${disco}:"
+              Write-Host "parado            $([Sonda]::Medir($arq, 10))"
+              foreach ($v in 'antigo', 'normal', 'baixa', 'minima', 'antigo', 'baixa') {
+                  $saida = "${disco}:\saida"; New-Item -ItemType Directory $saida | Out-Null
+                  $env:ARCA_TESTE_DISCO = $v
+                  $exe = if ($v -eq 'antigo') { 'C:\antigo.exe' } else { 'C:\novo.exe' }
+                  $p = Start-Process $exe -PassThru -WindowStyle Hidden -RedirectStandardError "C:\erro.txt" -ArgumentList 'descompactar', 'D:\img\m.vhdx.zst', '--para', $saida
+                  $null = $p.Handle
+                  Start-Sleep 3
+                  $mem = Start-Job { $a = [long]::MaxValue; $m = 0; while ($true) { $c = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory; $a = [Math]::Min($a, $c.AvailableMBytes); $m = [Math]::Max($m, $c.ModifiedPageListBytes / 1MB); "$a MB livres no minimo, $([int]$m) MB a gravar no maximo"; Start-Sleep 1 } }
+                  $r = [Sonda]::Medir($arq, 25)
+                  $h = [IO.File]::Open("$saida\m.vhdx.parcial", 'Open', 'Read', 'ReadWrite, Delete'); $mb = $h.Length / 1MB; $h.Close()
+                  Stop-Process $p -Force -ErrorAction SilentlyContinue; $p.WaitForExit()
+                  $memoria = Receive-Job $mem | Select-Object -Last 1; Remove-Job $mem -Force
+                  Write-Host ("{0,-7} {1,4} MB/s   {2}   [{3}]" -f $v, [int]($mb / 28), $r, $memoria)
+                  Get-Content C:\erro.txt | Select-Object -Unique | ForEach-Object { "          $_" }
+                  Remove-Item $saida -Recurse -Force
+                  Start-Sleep 8
+              }
+          }
+          Write-Host "`n=== os discos aceitam o pedido"
+          $env:ARCA_TESTE_DISCO = 'baixa'
+          C:\novo.exe backup --disco $n --para D:\img --nome n --sim 2>&1 | Select-String 'prioridade' | Select-Object -Unique

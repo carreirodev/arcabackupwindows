@@ -6,6 +6,7 @@ use crate::copia::{Copiada, copiar};
 use crate::erro::{Erro, Resultado};
 use crate::ficha::{self, Ficha, Forma};
 use crate::fonte::Fonte;
+use crate::gravacao::{Destino, Sequencia};
 use crate::plano::{Alcance, Foto, Origem, Plano, Sistema};
 use crate::vhdx::TAM_BLOCO;
 use std::fs::{File, OpenOptions};
@@ -17,6 +18,8 @@ use std::sync::atomic::AtomicBool;
 pub trait Ambiente {
     /// Abre para leitura sem passar pelo cache do sistema.
     fn abrir_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Fonte>>;
+    /// Cria um arquivo novo, sem passar pelo cache do sistema. Falha se já existir.
+    fn criar_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Destino>>;
     /// Muda o nome e falha se o novo nome já existir.
     fn renomear_sem_substituir(&self, de: &Path, para: &Path) -> io::Result<()>;
     fn espaco_livre(&self, pasta: &Path) -> io::Result<u64>;
@@ -74,7 +77,7 @@ pub fn criar(
     recusar_existentes(&[&final_, &com(".vhdx"), &caminho_ficha, &reprovada])?;
     exigir_espaco(ambiente, pedido.pasta, pedido.tamanho_estimado)?;
 
-    let mut arquivo = criar_novo(&parcial)?;
+    let mut arquivo = criar_grande(ambiente, &parcial)?;
     // Daqui em diante, qualquer saída antes da aprovação apaga o parcial.
     let mut descarte = Descarte(vec![parcial.clone()]);
 
@@ -86,8 +89,7 @@ pub fn criar(
         &mut |a, b| progresso(Etapa::Copiando, a, b),
         cancelar,
     )?;
-    arquivo.sync_all().map_err(Erro::Gravacao)?;
-    drop(arquivo);
+    arquivo.terminar().map_err(Erro::Gravacao)?;
     drop(fotos);
     ao_copiar()?;
 
@@ -175,15 +177,23 @@ pub(crate) fn dar_o_nome(ambiente: &dyn Ambiente, de: &Path, para: &Path) -> Res
         })
 }
 
-pub(crate) fn criar_novo(caminho: &Path) -> Resultado<File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(caminho)
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => Erro::JaExiste(caminho.to_owned()),
-            _ => Erro::Gravacao(e),
-        })
+/// Para a imagem. Quem grava tem que chamar [`Sequencia::terminar`].
+pub(crate) fn criar_grande(ambiente: &dyn Ambiente, caminho: &Path) -> Resultado<Sequencia> {
+    let destino = ambiente.criar_sem_cache(caminho);
+    Ok(Sequencia::nova(destino.map_err(|e| ao_criar(caminho, e))?))
+}
+
+fn criar_novo(caminho: &Path) -> Resultado<File> {
+    let mut opcoes = OpenOptions::new();
+    let arquivo = opcoes.write(true).create_new(true).open(caminho);
+    arquivo.map_err(|e| ao_criar(caminho, e))
+}
+
+fn ao_criar(caminho: &Path, e: io::Error) -> Erro {
+    match e.kind() {
+        io::ErrorKind::AlreadyExists => Erro::JaExiste(caminho.to_owned()),
+        _ => Erro::Gravacao(e),
+    }
 }
 
 fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, copiada: Copiada) -> Ficha {

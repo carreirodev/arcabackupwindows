@@ -6,6 +6,7 @@ use arca_motor::comprimida::Comprimida;
 use arca_motor::crc::crc32;
 use arca_motor::fonte::{ALINHAMENTO, ArquivoFonte, Fonte};
 use arca_motor::gpt;
+use arca_motor::gravacao::Destino;
 use arca_motor::imagem::Ambiente;
 use arca_motor::vhdx::Leitor;
 use std::fs::File;
@@ -263,6 +264,20 @@ impl Fonte for Exigente {
     }
 }
 
+/// O mesmo para a gravação sem cache.
+struct DestinoExigente(File);
+
+impl Destino for DestinoExigente {
+    fn acrescentar(&mut self, dados: &[u8]) -> io::Result<()> {
+        assert!((dados.len() as u64).is_multiple_of(ALINHAMENTO));
+        assert_eq!(dados.as_ptr() as u64 % ALINHAMENTO, 0);
+        self.0.acrescentar(dados)
+    }
+    fn fechar(&mut self, tamanho: u64) -> io::Result<()> {
+        self.0.fechar(tamanho)
+    }
+}
+
 pub struct Local {
     pub livre: u64,
 }
@@ -271,6 +286,10 @@ impl Ambiente for Local {
     fn abrir_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Fonte>> {
         let arquivo = ArquivoFonte::novo(File::open(caminho)?)?;
         Ok(Box::new(Exigente(arquivo)))
+    }
+
+    fn criar_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Destino>> {
+        Ok(Box::new(DestinoExigente(File::create_new(caminho)?)))
     }
 
     fn renomear_sem_substituir(&self, de: &Path, para: &Path) -> io::Result<()> {
