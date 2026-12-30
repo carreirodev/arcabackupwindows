@@ -57,3 +57,13 @@ jobs:
         with:
           name: arca-windows
           path: target/release/arca.exe
+
+  maquina-virtual:
+    name: Windows, roteiro da máquina virtual
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --example disco_vazio
+      - shell: pwsh
+        run: testes\prova-maquina-virtual.ps1 -DiscoVazio target\debug\examples\disco_vazio.exe -Trabalho C:\prova

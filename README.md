@@ -40,9 +40,9 @@ destino em rede, em FAT32 ou no mesmo disco da origem.
 |---|---|
 | Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk` e `qemu-img` |
 | Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
-| Windows Home e Pro | Ainda não |
-| Disco físico | Ainda não |
-| Iniciar o Windows de uma imagem | Ainda não |
+| Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: Aprovado (30/12/2026) |
+| Windows Home | Ainda não |
+| Iniciar o Windows de uma imagem | Ainda não. O roteiro é [testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1) |
 
 ## Como o código está dividido
 
