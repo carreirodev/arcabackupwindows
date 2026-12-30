@@ -19,29 +19,37 @@ pub fn do_processador() -> io::Result<()> {
 }
 
 /// O que for lido ou gravado por este arquivo espera os outros programas. É um
-/// pedido, e o disco pode não atender: por isso a falha não interrompe nada.
-pub(crate) fn do_disco(arquivo: &File) {
+/// pedido, e o disco pode não atender: quem chama segue adiante se falhar.
+///
+/// O nível `VeryLow` não serve: medido, deixou a gravação umas cinco vezes mais
+/// lenta que o `Low`, sem deixar os outros programas mais livres.
+pub(crate) fn do_disco(arquivo: &File) -> io::Result<()> {
     /// A documentação exige alinhamento de 8 bytes.
     #[repr(C, align(8))]
     struct Alinhada(FILE_IO_PRIORITY_HINT_INFO);
-    let nivel = match std::env::var("ARCA_TESTE_DISCO").as_deref() {
-        Ok("normal") => IoPriorityHintNormal,
-        Ok("minima") => IoPriorityHintVeryLow,
-        _ => IoPriorityHintLow,
-    };
     let pedido = Alinhada(FILE_IO_PRIORITY_HINT_INFO {
-        PriorityHint: nivel,
+        PriorityHint: IoPriorityHintLow,
     });
     // SAFETY: a estrutura vive durante a chamada, e o tamanho é o dela.
-    let ok = unsafe {
+    verificar(unsafe {
         SetFileInformationByHandle(
             arquivo.as_raw_handle(),
             FileIoPriorityHintInfo,
             (&raw const pedido).cast(),
             size_of::<Alinhada>() as u32,
         )
-    };
-    if std::env::var_os("ARCA_TESTE_DISCO").is_some() {
-        eprintln!("prioridade {nivel}: {:?}", verificar(ok));
+    })
+}
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn o_windows_aceita_o_pedido() {
+        let caminho = std::env::temp_dir().join(format!("arca-vez-{}", std::process::id()));
+        let arquivo = std::fs::File::create(&caminho).unwrap();
+        let pedido = super::do_disco(&arquivo);
+        drop(arquivo);
+        std::fs::remove_file(&caminho).unwrap();
+        pedido.unwrap();
     }
 }

@@ -130,7 +130,7 @@ impl DiscoFisico {
     pub fn abrir(disco: &Disco) -> Result<Self, Falha> {
         let arquivo =
             abrir_para_ler(&caminho(disco.numero)).map_err(|e| Falha::de("abrir o disco", e))?;
-        prioridade::do_disco(&arquivo);
+        let _ = prioridade::do_disco(&arquivo);
         Ok(Self {
             arquivo,
             tamanho: disco.tamanho,

@@ -403,7 +403,7 @@ struct FotoAberta {
 impl FotoAberta {
     fn abrir(dispositivo: &str) -> io::Result<Self> {
         let arquivo = abrir_para_ler(dispositivo)?;
-        prioridade::do_disco(&arquivo);
+        let _ = prioridade::do_disco(&arquivo);
         // SAFETY: a estrutura só tem um inteiro.
         let l: GET_LENGTH_INFORMATION =
             unsafe { ioctl_de(&arquivo, IOCTL_DISK_GET_LENGTH_INFO, &[])? };

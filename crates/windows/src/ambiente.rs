@@ -27,7 +27,7 @@ impl Ambiente for Windows {
             .share_mode(FILE_SHARE_READ)
             .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN)
             .open(caminho)?;
-        prioridade::do_disco(&arquivo);
+        let _ = prioridade::do_disco(&arquivo);
         let tamanho = arquivo.metadata()?.len();
         Ok(Box::new(SemCache { arquivo, tamanho }))
     }
@@ -38,7 +38,7 @@ impl Ambiente for Windows {
             .create_new(true)
             .custom_flags(FILE_FLAG_NO_BUFFERING)
             .open(caminho)?;
-        prioridade::do_disco(&arquivo);
+        let _ = prioridade::do_disco(&arquivo);
         Ok(Box::new(arquivo))
     }
 
