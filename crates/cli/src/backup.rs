@@ -14,6 +14,7 @@ use arca_windows::Falha;
 use arca_windows::ambiente::Windows;
 use arca_windows::disco::{self, Disco, DiscoFisico, Ligacao};
 use arca_windows::energia::Acordado;
+use arca_windows::onedrive;
 use arca_windows::protecao::{self, Estados};
 use arca_windows::volume::{self, RecusaDestino, Volume};
 use arca_windows::vss::Fotos;
@@ -61,6 +62,7 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
     mostrar_plano(&d, do_windows, &g, &volumes, &protegidas, &destino);
     let estado_do_destino = estados.as_ref().map(|e| e.de(&destino));
     mostrar_protecao_do_destino(&estado_do_destino);
+    mostrar_onedrive(numero);
     for v in &com_foto {
         let onde = v.caminhos.join(" ");
         if v.livre < LIVRE_MINIMO {
@@ -265,6 +267,26 @@ fn mostrar_protecao_do_destino(estado: &Result<Option<Estado>, &Falha>) {
         Err(f) => format!("Não foi possível saber se o disco de destino tem BitLocker ({f})."),
     };
     println!("\n{texto}");
+}
+
+/// B-11. Sem OneDrive, ou sem nada baixado, não diz nada.
+fn mostrar_onedrive(disco: u32) {
+    /// Abaixo disto, liberar espaço não muda a imagem.
+    const VALE_LIBERAR: u64 = 1 << 30;
+    let baixado = onedrive::baixado(disco);
+    if baixado == 0 {
+        return;
+    }
+    println!(
+        "\nOneDrive: os arquivos baixados neste disco ocupam {} e vão para a imagem.",
+        tamanho(baixado)
+    );
+    if baixado >= VALE_LIBERAR {
+        println!(
+            "Para deixá-los só na nuvem: espere o OneDrive terminar de sincronizar, clique com o\n\
+             botão direito na pasta dele, escolha \"Liberar espaço\" e repita este comando."
+        );
+    }
 }
 
 /// Os volumes que precisam de foto. Cada um tem que ser uma partição inteira;

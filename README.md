@@ -48,6 +48,12 @@ que esteja destravado. **A imagem sai sem criptografia**, e o Windows restaurado
 dela volta sem o BitLocker. Por isso há uma pergunta separada antes de começar.
 O Arca nunca desliga nem altera o BitLocker, e não grava chave nenhuma.
 
+## Arquivos do OneDrive
+
+Os arquivos baixados do OneDrive vão para a imagem. Antes de copiar, o Arca diz
+quanto eles ocupam. Para deixá-los só na nuvem, use o "Liberar espaço" do próprio
+OneDrive depois que a sincronização terminar. O Arca não pula nem altera nada.
+
 ## O que esta versão recusa
 
 Disco MBR, BIOS antiga, disco dinâmico, Storage Spaces, partição travada pelo
@@ -60,6 +66,7 @@ disco da origem.
 |---|---|
 | Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk`, `qemu-img` e `zstd` |
 | Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
+| Windows Server, a cada envio | Disco virtual com BitLocker de verdade: a imagem sai decifrada e igual, e partição travada ou no meio da criptografia é recusada ([testes/prova-bitlocker.ps1](testes/prova-bitlocker.ps1)). Ainda não foi testado com o disco de um Windows inteiro |
 | Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: aprovado, e aprovado de novo depois do teste abaixo (30/12/2026) |
 | Hyper-V no Windows Pro | O Windows dessa imagem iniciou até a tela de entrada, sem rede ([testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1)) |
 | Windows Pro, disco físico, com compressão | Um backup completo do mesmo disco: 194 GB viraram 104 GB, aprovado (30/12/2026). O Windows dessa imagem não foi iniciado; o teste de inicialização acima foi com a imagem sem compressão |
