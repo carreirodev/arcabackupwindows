@@ -175,7 +175,7 @@ Write-Host "estado do BitLocker: $(Dentro 'ArcaProva' $estado)"
 Exigir ((Dentro 'ArcaProva' $estado) -eq '1/1') 'C: cifrado, com a protecao ligada'
 
 # O que o Arca escreve sai em UTF-8; aqui so interessa o texto sem acento.
-$arca = {
+$chamarArca = {
     param($argumentos)
     $ErrorActionPreference = 'Continue'
     # Sem janela, como aqui, o Windows pode recusar a troca. Nao faz falta.
@@ -186,7 +186,7 @@ $arca = {
 }
 function Arca-Dentro([int] $esperado, [string[]] $argumentos) {
     Write-Host "> arca $($argumentos -join ' ')"
-    $r = Dentro 'ArcaProva' $arca (, $argumentos)
+    $r = Dentro 'ArcaProva' $chamarArca (, $argumentos)
     Write-Host $r.Saida
     Exigir ($r.Codigo -eq $esperado) "codigo de saida $esperado"
     return $r.Saida
@@ -233,6 +233,7 @@ Stop-VM -Name 'ArcaProva' -Force
 
 Passo 'O Windows da imagem inicia, sem BitLocker'
 $n = (Mount-VHD $destino -ReadOnly -Passthru).DiskNumber
+Start-Sleep 5 # A letra pode aparecer sozinha, um pouco depois.
 $p = Get-Partition -DiskNumber $n | Where-Object Type -eq 'Basic'
 if (-not $p.DriveLetter) { $p | Add-PartitionAccessPath -AccessPath 'T:\' }
 $letra = (Get-Partition -DiskNumber $n | Where-Object Type -eq 'Basic').DriveLetter
