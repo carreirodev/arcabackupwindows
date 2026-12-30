@@ -3,8 +3,9 @@
 Programa para Windows que copia o disco inteiro do computador para um arquivo,
 **sem reiniciar**, e confere se a cópia ficou fiel.
 
-> **Fase 0: prova da ideia.** Por enquanto o Arca só funciona por comandos e
-> **ainda não restaura**. Não use como único backup.
+> **Fase 0 concluída em 30/12/2026.** O Arca copia, confere, e o Windows da cópia
+> inicia numa máquina virtual. Ele ainda só funciona por comandos e **ainda não
+> restaura**. Não use como único backup.
 
 ## Comandos
 
@@ -40,9 +41,10 @@ destino em rede, em FAT32 ou no mesmo disco da origem.
 |---|---|
 | Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk` e `qemu-img` |
 | Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
-| Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: Aprovado (30/12/2026) |
+| Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: aprovado, e aprovado de novo depois do teste abaixo (30/12/2026) |
+| Hyper-V no Windows Pro | O Windows dessa imagem iniciou até a tela de entrada, sem rede ([testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1)) |
 | Windows Home | Ainda não |
-| Iniciar o Windows de uma imagem | Ainda não. O roteiro é [testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1) |
+| Devolver uma imagem a um disco | Ainda não: a restauração não existe |
 
 ## Como o código está dividido
 
