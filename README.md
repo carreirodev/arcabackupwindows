@@ -41,10 +41,18 @@ arca descompactar "E:\Imagens\Arca 2026-12-30 14-00-00.vhdx.zst"
 Se um dia o Arca não existir mais, o programa livre `zstd` faz o mesmo:
 `zstd -d arquivo.vhdx.zst`. O formato é o "seekable format" do próprio zstd.
 
+## Disco com BitLocker
+
+O Arca copia um disco com BitLocker, ou com a Criptografia do dispositivo, desde
+que esteja destravado. **A imagem sai sem criptografia**, e o Windows restaurado
+dela volta sem o BitLocker. Por isso há uma pergunta separada antes de começar.
+O Arca nunca desliga nem altera o BitLocker, e não grava chave nenhuma.
+
 ## O que esta versão recusa
 
-Disco MBR, BIOS antiga, disco dinâmico, Storage Spaces, disco com BitLocker, e
-destino em rede, em FAT32 ou no mesmo disco da origem.
+Disco MBR, BIOS antiga, disco dinâmico, Storage Spaces, partição travada pelo
+BitLocker ou no meio da criptografia, e destino em rede, em FAT32 ou no mesmo
+disco da origem.
 
 ## O que foi testado, e onde
 
