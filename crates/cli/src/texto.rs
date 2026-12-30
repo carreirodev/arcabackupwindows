@@ -4,7 +4,7 @@ use crate::Mensagem;
 use arca_motor::Erro;
 use arca_motor::conferencia::Defeito;
 use arca_motor::erro::{DefeitoGpt, Local, Recusa};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::time::{Duration, Instant};
 
 /// Tamanho como o Explorador de Arquivos mostra: 1 GB são 1024 MB.
@@ -106,6 +106,11 @@ impl From<Erro> for Mensagem {
                      antes de tentar de novo."
                 ),
             },
+            Erro::Gravacao(causa) if causa.kind() == ErrorKind::StorageFull => {
+                "O disco de destino encheu antes do fim. O arquivo incompleto foi apagado.\n\
+                 Libere espaço nele ou use outro disco."
+                    .into()
+            }
             Erro::Gravacao(causa) => format!(
                 "O Windows não conseguiu gravar no destino ({causa}).\n\
                  Confira se o disco de destino está conectado e se tem espaço."
@@ -127,7 +132,7 @@ impl From<Erro> for Mensagem {
                  com segurança neste caso."
             ),
             Erro::SemEspaco { precisa, livre } => format!(
-                "Falta espaço no destino: a imagem precisa de {}, e há {} livres.",
+                "Falta espaço no destino: são precisos cerca de {}, e há {} livres.",
                 tamanho(precisa),
                 tamanho(livre)
             ),
@@ -135,7 +140,9 @@ impl From<Erro> for Mensagem {
                 "Já existe {}.\nO Arca nunca substitui uma imagem. Escolha outro nome com --nome.",
                 c.display()
             ),
-            Erro::Vhdx(m) => format!("O arquivo não é uma imagem válida: {m}."),
+            Erro::Vhdx(m) | Erro::Comprimida(m) => {
+                format!("O arquivo não é uma imagem válida: {m}.")
+            }
             Erro::Ficha(m) => format!(
                 "Não foi possível ler a ficha da imagem ({m}).\n\
                  A ficha é o arquivo .ficha.txt que fica ao lado da imagem. Sem ela não há como\n\

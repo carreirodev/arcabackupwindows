@@ -2,10 +2,12 @@
 #![allow(dead_code)]
 #![allow(clippy::single_range_in_vec_init)]
 
+use arca_motor::comprimida::Comprimida;
 use arca_motor::crc::crc32;
-use arca_motor::fonte::{ArquivoFonte, Fonte};
+use arca_motor::fonte::{ALINHAMENTO, ArquivoFonte, Fonte};
 use arca_motor::gpt;
 use arca_motor::imagem::Ambiente;
+use arca_motor::vhdx::Leitor;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -238,13 +240,37 @@ impl Drop for Pasta {
     }
 }
 
+/// O disco que está dentro de uma imagem comprimida.
+pub fn abrir_imagem(imagem: &Path) -> Leitor<Comprimida<Box<dyn Fonte>>> {
+    let arquivo = Local { livre: 0 }.abrir_sem_cache(imagem).unwrap();
+    Leitor::abrir(Comprimida::abrir(arquivo).unwrap()).unwrap()
+}
+
+/// Reclama do que o Windows recusa numa leitura sem cache. Só o fim do arquivo
+/// pode ter tamanho quebrado.
+struct Exigente(ArquivoFonte);
+
+impl Fonte for Exigente {
+    fn tamanho(&self) -> u64 {
+        self.0.tamanho()
+    }
+    fn ler_em(&mut self, pos: u64, buf: &mut [u8]) -> io::Result<()> {
+        let n = buf.len() as u64;
+        assert_eq!(pos % ALINHAMENTO, 0);
+        assert!(n.is_multiple_of(ALINHAMENTO) || pos + n == self.tamanho());
+        assert_eq!(buf.as_ptr() as u64 % ALINHAMENTO, 0);
+        self.0.ler_em(pos, buf)
+    }
+}
+
 pub struct Local {
     pub livre: u64,
 }
 
 impl Ambiente for Local {
     fn abrir_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Fonte>> {
-        Ok(Box::new(ArquivoFonte::novo(File::open(caminho)?)?))
+        let arquivo = ArquivoFonte::novo(File::open(caminho)?)?;
+        Ok(Box::new(Exigente(arquivo)))
     }
 
     fn renomear_sem_substituir(&self, de: &Path, para: &Path) -> io::Result<()> {

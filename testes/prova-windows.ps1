@@ -2,7 +2,7 @@
 #
 # So mexe em discos virtuais que ele mesmo cria, dentro da pasta de trabalho.
 # Foi feito para a maquina descartavel do GitHub. Para rodar em outro lugar:
-# terminal de administrador, uns 10 GB livres, e as letras S: e T: sem uso.
+# terminal de administrador, uns 20 GB livres, e as letras S: e T: sem uso.
 #
 #   testes\prova-windows.ps1 -Arca arca.exe -DiscoVazio disco_vazio.exe -Trabalho C:\prova -Setor 512
 
@@ -121,9 +121,9 @@ $preso = [IO.File]::Open('S:\grande1.bin', 'Open', 'ReadWrite', 'None')
 try {
     Rodar 0 @('backup', '--disco', "$n", '--para', $imagens, '--nome', 'prova', '--sim') | Out-Null
 } finally { $preso.Close() }
-$imagem = Join-Path $imagens 'prova.vhdx'
+$imagem = Join-Path $imagens 'prova.vhdx.zst'
 $nomes = (Get-ChildItem $imagens).Name | Sort-Object
-Exigir (($nomes -join ' ') -eq 'prova.ficha.txt prova.vhdx') 'so a imagem e a ficha'
+Exigir (($nomes -join ' ') -eq 'prova.ficha.txt prova.vhdx.zst') 'so a imagem e a ficha'
 Exigir ((Sombras) -eq $antes) 'nenhuma foto sobrou'
 $ficha = Get-Content (Join-Path $imagens 'prova.ficha.txt') -Raw
 Write-Host $ficha
@@ -134,23 +134,57 @@ Exigir ((Get-FileHash $imagem).Hash.ToLower() -eq $hash) 'a imagem existente nao
 
 Passo 'Programa morto no meio da copia'
 $p = Start-Process $Arca -ArgumentList 'backup', '--disco', $n, '--para', "`"$imagens`"", '--nome', 'morto', '--sim' -PassThru -WindowStyle Hidden
-$parcial = Join-Path $imagens 'morto.vhdx.parcial'
+$parcial = Join-Path $imagens 'morto.vhdx.zst.parcial'
 $fim = (Get-Date).AddMinutes(2)
 while (-not (Test-Path $parcial) -and (Get-Date) -lt $fim) { Start-Sleep -Milliseconds 20 }
 Exigir ((Sombras) -gt $antes) 'havia uma foto durante a copia'
 Stop-Process $p -Force
 $p.WaitForExit()
-Exigir (-not (Test-Path (Join-Path $imagens 'morto.vhdx'))) 'nao ha arquivo com cara de imagem pronta'
+Exigir (-not (Test-Path (Join-Path $imagens 'morto.vhdx.zst'))) 'nao ha arquivo com cara de imagem pronta'
 $relogio = [Diagnostics.Stopwatch]::StartNew()
 while ((Sombras) -ne $antes -and $relogio.Elapsed.TotalMinutes -lt 15) { Start-Sleep 2 }
 Exigir ((Sombras) -eq $antes) "o Windows apagou a foto sozinho em $([int]$relogio.Elapsed.TotalSeconds) s"
 Remove-Item $parcial -ErrorAction SilentlyContinue
 
-Passo 'O Windows abre a imagem'
+Passo 'Destino que enche no meio da copia'
+$tamanho = (Get-Item $imagem).Length
+$pequeno = Join-Path $Trabalho 'pequeno.vhdx'
+"create vdisk file=`"$pequeno`" maximum=$([int]($tamanho / 1MB) + 1500) type=expandable" | diskpart | Out-Null
+$m = Montar $pequeno ReadWrite
+Initialize-Disk $m -PartitionStyle GPT
+New-Partition -DiskNumber $m -UseMaximumSize -DriveLetter T | Format-Volume -FileSystem NTFS -Force | Out-Null
+$saida = Join-Path $Trabalho 'cheio.txt'
+$p = Start-Process $Arca -ArgumentList 'backup', '--disco', $n, '--para', 'T:\', '--nome', 'cheio', '--sim' `
+    -PassThru -WindowStyle Hidden -RedirectStandardOutput "$saida.1" -RedirectStandardError $saida
+$null = $p.Handle # Sem isto, o PowerShell perde o codigo de saida.
+$fim = (Get-Date).AddMinutes(2)
+while (-not (Test-Path T:\cheio.vhdx.zst.parcial) -and (Get-Date) -lt $fim) { Start-Sleep -Milliseconds 20 }
+fsutil file createnew T:\ocupa.bin ([IO.DriveInfo]::new('T').AvailableFreeSpace - 50MB) | Out-Host
+$p.WaitForExit()
+Get-Content $saida, "$saida.1" -Encoding utf8 | Out-Host
+Exigir ($p.ExitCode -eq 1) 'codigo de saida 1'
+Exigir ((Get-Content $saida -Raw) -match 'encheu') 'a mensagem diz que o disco encheu'
+Exigir (((Get-ChildItem T:\ -File).Name -join ' ') -eq 'ocupa.bin') 'nada do Arca ficou no destino'
+Exigir ((Sombras) -eq $antes) 'nenhuma foto sobrou'
+Dismount-DiskImage $pequeno | Out-Null
+
+Passo 'arca descompactar'
+$abertas = Join-Path $Trabalho 'abertas'
+New-Item -ItemType Directory $abertas | Out-Null
+Rodar 0 @('descompactar', $imagem, '--para', $abertas) | Out-Null
+$vhdx = Join-Path $abertas 'prova.vhdx'
+Write-Host "comprimida: $([int]($tamanho / 1MB)) MB; VHDX: $([int]((Get-Item $vhdx).Length / 1MB)) MB"
+$nomes = (Get-ChildItem $abertas).Name | Sort-Object
+Exigir (($nomes -join ' ') -eq 'prova.ficha.txt prova.vhdx') 'so o VHDX e a ficha'
+Exigir ($ficha -match (Get-FileHash $vhdx).Hash.ToLower()) 'o SHA-256 do VHDX tambem esta na ficha'
+Exigir ((Get-FileHash $imagem).Hash.ToLower() -eq $hash) 'a imagem comprimida nao foi tocada'
+Rodar 1 @('descompactar', $imagem, '--para', $abertas) | Out-Null
+
+Passo 'O Windows abre o VHDX'
 # A imagem tem os mesmos identificadores do disco de origem; os dois nao podem
 # estar ligados ao mesmo tempo.
 Dismount-DiskImage $origem | Out-Null
-$n = Montar $imagem ReadOnly
+$n = Montar $vhdx ReadOnly
 Get-Disk $n | Format-List FriendlyName, PartitionStyle, LogicalSectorSize, Size | Out-Host
 $partes = @(Get-Partition -DiskNumber $n)
 $partes | Format-Table PartitionNumber, Type, Size, Offset | Out-Host
@@ -167,15 +201,23 @@ chkdsk $vol | Out-Host
 Exigir ($LASTEXITCODE -eq 0) 'chkdsk nao achou erro na recuperacao'
 $fatImagem = $partes | Where-Object Size -eq 260MB | Get-Volume
 Exigir ($fatImagem.FileSystemType -eq 'FAT32') 'a particao de inicializacao abre'
-Dismount-DiskImage $imagem | Out-Null
+Dismount-DiskImage $vhdx | Out-Null
 
 Passo 'arca conferir'
+$s = Rodar 0 @('conferir', $vhdx)
+Exigir ($s -match 'APROVADA') 'o VHDX continua aprovado depois de montado so para leitura'
 $s = Rodar 0 @('conferir', $imagem)
-Exigir ($s -match 'APROVADA') 'continua aprovada depois de montada so para leitura'
-$f = [IO.File]::Open($imagem, 'Open', 'ReadWrite')
-$f.Position = [long]($f.Length / 2); $b = $f.ReadByte()
-$f.Position = $f.Position - 1; $f.WriteByte($b -bxor 1); $f.Close()
-$s = Rodar 3 @('conferir', $imagem)
-Exigir ($s -match 'REPROVADA') 'um byte alterado reprova'
+Exigir ($s -match 'APROVADA') 'a imagem comprimida continua aprovada'
+foreach ($a in $vhdx, $imagem) {
+    $f = [IO.File]::Open($a, 'Open', 'ReadWrite')
+    $f.Position = [long]($f.Length / 2); $b = $f.ReadByte()
+    $f.Position = $f.Position - 1; $f.WriteByte($b -bxor 1); $f.Close()
+    $s = Rodar 3 @('conferir', $a)
+    Exigir ($s -match 'REPROVADA') "um byte alterado reprova: $(Split-Path $a -Leaf)"
+}
+Remove-Item $abertas -Recurse
+New-Item -ItemType Directory $abertas | Out-Null
+Rodar 3 @('descompactar', $imagem, '--para', $abertas) | Out-Null
+Exigir (@(Get-ChildItem $abertas).Count -eq 0) 'imagem reprovada nao vira VHDX'
 
 Write-Host "`nTUDO CERTO (setor de $Setor)" -ForegroundColor Green

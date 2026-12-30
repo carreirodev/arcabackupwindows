@@ -2,7 +2,7 @@ use crate::texto::{self, Barra};
 use crate::{CANCELAR, Fim, Mensagem};
 use arca_motor::Erro;
 use arca_motor::conferencia::{Laudo, conferir};
-use arca_motor::ficha::Ficha;
+use arca_motor::ficha::{Ficha, Forma};
 use arca_motor::fonte::Fonte;
 use std::io;
 use std::path::Path;
@@ -22,6 +22,7 @@ pub fn executar(imagem: &Path) -> Result<Fim, Mensagem> {
     let laudo = conferir(
         arquivo,
         &ficha,
+        Forma::do_nome(imagem),
         &mut |a, b| barra.atualizar(a, b),
         &CANCELAR,
     );

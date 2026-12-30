@@ -3,6 +3,7 @@ use crate::discos::{avisos_da_foto, cabecalho, tipo, volume_da_particao};
 use crate::texto::{Barra, tamanho};
 use crate::{CANCELAR, Fim, Mensagem, conferir};
 use arca_motor::Erro;
+use arca_motor::copia::estimar;
 use arca_motor::gpt::{self, Gpt};
 use arca_motor::imagem::{Ambiente, Etapa, Pedido, criar};
 use arca_motor::plano::{Alcance, montar, recusar_bitlocker};
@@ -44,7 +45,7 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
     let g = gpt::ler(&mut origem, d.setor_logico)?;
     recusar_bitlocker(&mut origem, &g)?;
     let com_foto = volumes_com_foto(&volumes, &g, numero)?;
-    let destino = volume::conferir_destino(&p.pasta, numero).map_err(recusa_destino)?;
+    let destino = volume::conferir_destino(&p.pasta, Some(numero)).map_err(recusa_destino)?;
 
     mostrar_plano(&d, do_windows, &g, &volumes, &destino);
     for v in &com_foto {
@@ -98,9 +99,26 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
     }
     println!(
         "Foto pronta. Pode continuar usando o computador.\n\
-         A imagem terá {}. Para cancelar, aperte Ctrl+C.\n",
+         Calculando o tamanho da imagem..."
+    );
+    let estimado = match estimar(&plano, &mut origem, &mut abertas, &CANCELAR) {
+        Err(Erro::Cancelado) => return Ok(cancelado()),
+        r => r?,
+    };
+    println!(
+        "A imagem terá cerca de {}, no lugar de {} sem compressão.\n\
+         Para cancelar, aperte Ctrl+C.\n",
+        tamanho(estimado),
         tamanho(plano.tamanho_do_arquivo())
     );
+    // A estimativa pode errar uns 4%, e até o dobro disso num caso raro.
+    if destino.livre < estimado + estimado / 10 {
+        println!(
+            "Aviso: há {} livres no destino, quase o tamanho da imagem. Se não couber, o Arca\n\
+             avisa e apaga o que gravou.\n",
+            tamanho(destino.livre)
+        );
+    }
 
     let nome = p
         .nome
@@ -113,6 +131,7 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
         modelo: &d.modelo,
         criada_em: &criada_em,
         programa: concat!("Arca ", env!("CARGO_PKG_VERSION")),
+        tamanho_estimado: estimado,
     };
     let (mut copia, mut releitura) = (Barra::nova("Copiando"), None);
     let feito = criar(
@@ -130,30 +149,34 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
             })
         },
         &mut |etapa, a, b| match etapa {
-            Etapa::Copiando => copia.atualizar(a, b),
             Etapa::Conferindo => releitura
                 .get_or_insert_with(|| Barra::nova("Conferindo"))
                 .atualizar(a, b),
+            _ => copia.atualizar(a, b),
         },
         &CANCELAR,
     );
     let feito = match feito {
-        Err(Erro::Cancelado) => {
-            println!("\nCancelado. Nenhuma imagem foi criada.");
-            return Ok(Fim::Desistiu);
-        }
+        Err(Erro::Cancelado) => return Ok(cancelado()),
         r => r?,
     };
     let fim = conferir::mostrar(&feito.laudo);
     println!("\nArquivo: {}", feito.imagem.display());
-    if feito.laudo.aprovada() {
+    if let Some(c) = feito.ficha.comprimida.filter(|_| feito.laudo.aprovada()) {
         println!(
-            "SHA-256: {}\n\n\
+            "Tamanho: {}\n\
+             SHA-256: {}\n\n\
              A imagem não é criptografada: quem pegar este disco lê tudo que há nela.",
-            feito.ficha.imagem.sha256
+            tamanho(c.tamanho_do_arquivo),
+            c.sha256
         );
     }
     Ok(fim)
+}
+
+fn cancelado() -> Fim {
+    println!("\nCancelado. Nenhuma imagem foi criada.");
+    Fim::Desistiu
 }
 
 /// Os volumes que precisam de foto. Cada um tem que ser uma partição inteira;
@@ -203,7 +226,7 @@ fn mostrar_plano(d: &Disco, do_windows: u32, g: &Gpt, volumes: &[Volume], destin
         );
     }
     println!(
-        "\nTamanho aproximado da imagem: {}\n\
+        "\nTamanho antes de comprimir: {}\n\
          Destino: {} {}, com {} livres\n\n\
          O Arca só lê o disco de origem. Os outros discos não são alterados: no destino é\n\
          criado um arquivo novo, e nada é apagado.",
@@ -224,7 +247,7 @@ fn confirmar() -> Result<bool, Mensagem> {
     Ok(linha.trim().eq_ignore_ascii_case("sim"))
 }
 
-fn recusa_destino(r: RecusaDestino) -> Mensagem {
+pub fn recusa_destino(r: RecusaDestino) -> Mensagem {
     match r {
         RecusaDestino::NaoEPasta => {
             "A pasta de destino não existe. Crie a pasta antes, ou confira a letra do disco."

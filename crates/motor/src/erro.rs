@@ -67,6 +67,8 @@ pub enum Erro {
     SemEspaco { precisa: u64, livre: u64 },
     #[error("já existe um arquivo com este nome: {0}")]
     JaExiste(std::path::PathBuf),
+    #[error("imagem comprimida inválida: {0}")]
+    Comprimida(&'static str),
     #[error("VHDX inválido: {0}")]
     Vhdx(&'static str),
     #[error("ficha ilegível: {0}")]

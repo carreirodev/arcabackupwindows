@@ -51,7 +51,9 @@ if ($Apagar) {
 if (-not $Imagem) { Parar 'Falta dizer qual imagem iniciar, com -Imagem.' }
 $arquivo = Get-Item -LiteralPath $Imagem -ErrorAction SilentlyContinue
 if (-not $arquivo) { Parar "Nao achei o arquivo $Imagem." }
-if ($arquivo.Extension -ne '.vhdx') { Parar 'Use a imagem com final .vhdx.' }
+if ($arquivo.Extension -ne '.vhdx') {
+    Parar 'Use o arquivo com final .vhdx. Da imagem comprimida, ele sai com: arca descompactar'
+}
 if ($vm) { Parar "Ja existe uma maquina virtual chamada $nome. Apague a anterior com -Apagar." }
 if (Test-Path -LiteralPath $Pasta) { Parar "A pasta $Pasta ja existe. Nada foi alterado." }
 $livre = (Get-PSDrive (Split-Path $Pasta -Qualifier).TrimEnd(':')).Free

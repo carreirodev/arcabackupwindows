@@ -1,8 +1,8 @@
 //! Confere o motor contra programas feitos por outras pessoas: `mkntfs`,
-//! `sgdisk`, `qemu-img` e as ferramentas do ntfs-3g. Se o Arca errar a leitura
+//! `sgdisk`, `qemu-img`, `zstd` e as ferramentas do ntfs-3g. Se o Arca errar a leitura
 //! de um formato do mesmo jeito nos dois sentidos, só um teste assim percebe.
 //!
-//! Precisa de: apt install ntfs-3g gdisk qemu-utils
+//! Precisa de: apt install ntfs-3g gdisk qemu-utils zstd
 #![cfg(target_os = "linux")]
 
 mod apoio;
@@ -12,7 +12,7 @@ use arca_motor::fonte::{Fonte, ler_trecho};
 use arca_motor::gpt;
 use arca_motor::imagem::{Pedido, criar};
 use arca_motor::plano::{Alcance, montar};
-use arca_motor::vhdx::{Geometria, Leitor};
+use arca_motor::vhdx::Geometria;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
@@ -137,6 +137,7 @@ fn caso(setor: u32, cluster: u32) {
             modelo: "x",
             criada_em: "x",
             programa: "x",
+            tamanho_estimado: 0,
         },
         &plano,
         &mut d,
@@ -149,18 +150,32 @@ fn caso(setor: u32, cluster: u32) {
     .unwrap();
     assert!(feito.laudo.aprovada(), "{:?}", feito.laudo);
 
-    // O SHA-256 da ficha é o do arquivo, calculado por outro programa.
-    let s = String::from_utf8(rodar("sha256sum", &[texto(&feito.imagem)])).unwrap();
-    assert!(s.starts_with(&feito.ficha.imagem.sha256));
+    // Quem descomprime é o `zstd`, e não o Arca. Os dois SHA-256 da ficha são os
+    // dos arquivos, calculados por outro programa.
+    let vhdx = pasta.join("por-fora.vhdx");
+    rodar("zstd", &["-t", "-q", texto(&feito.imagem)]);
+    rodar(
+        "zstd",
+        &["-d", "-q", texto(&feito.imagem), "-o", texto(&vhdx)],
+    );
+    let ficha = &feito.ficha;
+    let comprimida = ficha.comprimida.as_ref().unwrap();
+    for (arquivo, sha256) in [
+        (&feito.imagem, &comprimida.sha256),
+        (&vhdx, &ficha.imagem.sha256),
+    ] {
+        let s = String::from_utf8(rodar("sha256sum", &[texto(arquivo)])).unwrap();
+        assert!(s.starts_with(sha256));
+    }
 
     let copia = if setor == 512 {
         // O qemu aceita o arquivo e vê o mesmo disco.
-        rodar("qemu-img", &["check", "-f", "vhdx", texto(&feito.imagem)]);
+        rodar("qemu-img", &["check", "-f", "vhdx", texto(&vhdx)]);
         let bruto = pasta.join("bruto.img");
         let args = ["convert", "-f", "vhdx", "-O", "raw"];
         rodar(
             "qemu-img",
-            &[&args[..], &[texto(&feito.imagem), texto(&bruto)]].concat(),
+            &[&args[..], &[texto(&vhdx), texto(&bruto)]].concat(),
         );
         let s = String::from_utf8(rodar("sgdisk", &["-v", texto(&bruto)])).unwrap();
         assert!(s.contains("No problems found"), "{s}");
@@ -168,9 +183,7 @@ fn caso(setor: u32, cluster: u32) {
     } else {
         // O qemu não abre VHDX com setor de 4096. Quem confere esse caso por
         // fora é o próprio Windows, em `testes/prova-windows.ps1`.
-        let arquivo = std::fs::read(&feito.imagem).unwrap();
-        let mut l = Leitor::abrir(arquivo).unwrap();
-        ler_trecho(&mut l, 0, d.len()).unwrap()
+        ler_trecho(&mut abrir_imagem(&feito.imagem), 0, d.len()).unwrap()
     };
     assert_eq!(copia.len(), d.len());
 

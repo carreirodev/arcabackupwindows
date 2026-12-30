@@ -13,7 +13,14 @@ pub enum Comando {
     Ajuda,
     Discos,
     Backup(PedidoDeBackup),
-    Conferir { imagem: PathBuf },
+    Conferir {
+        imagem: PathBuf,
+    },
+    Descompactar {
+        imagem: PathBuf,
+        /// Sem ela, a mesma pasta da imagem.
+        pasta: Option<PathBuf>,
+    },
 }
 
 pub fn ler(args: impl Iterator<Item = String>) -> Result<Comando, String> {
@@ -26,6 +33,15 @@ pub fn ler(args: impl Iterator<Item = String>) -> Result<Comando, String> {
             let imagem = args.next().ok_or("Falta dizer qual imagem conferir.")?;
             let imagem = imagem.into();
             fim(args, Comando::Conferir { imagem })
+        }
+        Some("descompactar") => {
+            let imagem = args.next().ok_or("Falta dizer qual imagem descompactar.")?;
+            let imagem = imagem.into();
+            let pasta = match args.next_if_eq("--para") {
+                Some(_) => Some(args.next().ok_or("Falta o valor de --para.")?.into()),
+                None => None,
+            };
+            fim(args, Comando::Descompactar { imagem, pasta })
         }
         Some("backup") => backup(args),
         Some(outro) => Err(format!("Não conheço o comando \"{outro}\".")),
@@ -103,6 +119,25 @@ mod testes {
     }
 
     #[test]
+    fn descompactar_com_e_sem_pasta() {
+        let imagem = || PathBuf::from("x.vhdx.zst");
+        assert_eq!(
+            l(&["descompactar", "x.vhdx.zst"]).unwrap(),
+            Comando::Descompactar {
+                imagem: imagem(),
+                pasta: None
+            }
+        );
+        assert_eq!(
+            l(&["descompactar", "x.vhdx.zst", "--para", r"E:\Imagens"]).unwrap(),
+            Comando::Descompactar {
+                imagem: imagem(),
+                pasta: Some(r"E:\Imagens".into())
+            }
+        );
+    }
+
+    #[test]
     fn pedidos_incompletos_ou_estranhos_nao_passam() {
         for ruim in [
             &["backup"][..],
@@ -113,6 +148,9 @@ mod testes {
             &["backup", "--para", "x", "--forca"],
             &["discos", "sobra"],
             &["conferir"],
+            &["descompactar"],
+            &["descompactar", "x.vhdx.zst", "--para"],
+            &["descompactar", "x.vhdx.zst", "y.vhdx"],
             &["restaurar"],
         ] {
             assert!(l(ruim).is_err(), "{ruim:?}");

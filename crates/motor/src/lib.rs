@@ -7,10 +7,13 @@
 //! isso [`fonte::Fonte`] só tem leitura, e nada neste crate sabe gravar em
 //! outra coisa que não seja um arquivo novo.
 
+pub mod comprimida;
 pub mod conferencia;
 pub mod copia;
 pub mod crc;
+pub mod descompactar;
 pub mod erro;
+mod esteira;
 pub mod ficha;
 pub mod fonte;
 pub mod gpt;

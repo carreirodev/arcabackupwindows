@@ -3,12 +3,12 @@
 
 use crate::sistema::*;
 use crate::volume::espaco_livre;
-use arca_motor::fonte::Fonte;
+use arca_motor::fonte::{ALINHAMENTO, Buffer, Fonte};
 use arca_motor::imagem::Ambiente;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_NO_BUFFERING, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_READ, MOVEFILE_WRITE_THROUGH,
@@ -55,6 +55,22 @@ impl Fonte for SemCache {
     }
 
     fn ler_em(&mut self, pos: u64, buf: &mut [u8]) -> io::Result<()> {
-        ler_tudo_em(&self.arquivo, pos, buf)
+        // Sem cache, o Windows só lê setores inteiros, e uma imagem comprimida
+        // termina em qualquer byte. Pede-se o último setor inteiro, e o Windows
+        // devolve o que existe dele.
+        let sobra = buf.len() % ALINHAMENTO as usize;
+        let (setores, fim) = buf.split_at_mut(buf.len() - sobra);
+        ler_tudo_em(&self.arquivo, pos, setores)?;
+        if !fim.is_empty() {
+            let mut ultimo = Buffer::novo(ALINHAMENTO as usize);
+            let n = self
+                .arquivo
+                .seek_read(&mut ultimo, pos + setores.len() as u64)?;
+            if n < sobra {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            fim.copy_from_slice(&ultimo[..sobra]);
+        }
+        Ok(())
     }
 }

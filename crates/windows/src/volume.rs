@@ -215,8 +215,9 @@ pub enum RecusaDestino {
     DiscoDesconhecido(io::Error),
 }
 
-/// Confere se a pasta serve de destino para uma imagem do disco `origem`.
-pub fn conferir_destino(pasta: &Path, origem: u32) -> Result<Volume, RecusaDestino> {
+/// Confere se a pasta serve de destino. `origem` é o disco que está sendo
+/// copiado, quando há um.
+pub fn conferir_destino(pasta: &Path, origem: Option<u32>) -> Result<Volume, RecusaDestino> {
     if !pasta.is_dir() {
         return Err(RecusaDestino::NaoEPasta);
     }
@@ -238,7 +239,7 @@ pub fn conferir_destino(pasta: &Path, origem: u32) -> Result<Volume, RecusaDesti
     if v.pedacos.is_empty() {
         return Err(desconhecido(io::ErrorKind::NotFound.into()));
     }
-    if v.esta_no_disco(origem) {
+    if origem.is_some_and(|d| v.esta_no_disco(d)) {
         return Err(RecusaDestino::MesmoDisco);
     }
     if v.sistema.starts_with("FAT") {

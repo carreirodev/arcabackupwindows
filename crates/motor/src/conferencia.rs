@@ -3,14 +3,16 @@
 //! "Não consegui verificar" nunca vira aprovação: ou volta um [`Laudo`] com
 //! defeitos, ou volta um erro.
 
+use crate::comprimida::Comprimida;
 use crate::copia::{Progresso, hexadecimal};
 use crate::erro::{Erro, Local, Resultado};
-use crate::ficha::Ficha;
+use crate::ficha::{Ficha, Forma};
 use crate::fonte::{Buffer, Fonte, Janela};
 use crate::gpt;
 use crate::ntfs::Volume;
 use crate::vhdx::Leitor;
 use sha2::{Digest, Sha256};
+use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const PEDACO: u64 = 4 << 20;
@@ -46,6 +48,77 @@ impl Laudo {
 /// Confere o arquivo contra a ficha. `arquivo` deve ler do disco de destino, e
 /// não do cache do sistema.
 pub fn conferir(
+    arquivo: Box<dyn Fonte>,
+    ficha: &Ficha,
+    forma: Forma,
+    progresso: Progresso<'_>,
+    cancelar: &AtomicBool,
+) -> Resultado<Laudo> {
+    match forma {
+        Forma::Vhdx => conferir_vhdx(arquivo, ficha, progresso, cancelar),
+        Forma::Comprimida => {
+            let (laudo, imagem) = percorrer(arquivo, ficha, &mut |_| Ok(()), progresso, cancelar)?;
+            match imagem {
+                Some(imagem) if laudo.aprovada() => laudo_de_dentro(imagem, ficha, vec![]),
+                _ => Ok(laudo),
+            }
+        }
+    }
+}
+
+type Aberta = Comprimida<Box<dyn Fonte>>;
+
+/// Relê a imagem comprimida, entrega o VHDX a `saida` e compara tudo com a
+/// ficha: o arquivo como ele é, que cobre cada byte gravado, e o VHDX de dentro,
+/// que cobre a própria compressão.
+pub(crate) fn percorrer(
+    arquivo: Box<dyn Fonte>,
+    ficha: &Ficha,
+    saida: &mut (dyn FnMut(&[u8]) -> io::Result<()> + Send),
+    progresso: Progresso<'_>,
+    cancelar: &AtomicBool,
+) -> Resultado<(Laudo, Option<Aberta>)> {
+    let Some(esperada) = &ficha.comprimida else {
+        return Err(Erro::Ficha("ela é de uma imagem sem compressão".into()));
+    };
+    let reprovada = |d| {
+        let defeitos = vec![d];
+        Ok((Laudo { defeitos }, None))
+    };
+    let tamanho = |esperado, encontrado| Defeito::Tamanho {
+        esperado,
+        encontrado,
+    };
+    if arquivo.tamanho() != esperada.tamanho_do_arquivo {
+        return reprovada(tamanho(esperada.tamanho_do_arquivo, arquivo.tamanho()));
+    }
+    let mut imagem = match Comprimida::abrir(arquivo) {
+        Err(e @ Erro::Comprimida(_)) => return reprovada(Defeito::Estrutura(e)),
+        r => r?,
+    };
+    if imagem.tamanho() != ficha.imagem.tamanho_do_arquivo {
+        return reprovada(tamanho(ficha.imagem.tamanho_do_arquivo, imagem.tamanho()));
+    }
+    let somas = match imagem.percorrer(saida, progresso, cancelar) {
+        Err(e @ Erro::Comprimida(_)) => return reprovada(Defeito::Estrutura(e)),
+        r => r?,
+    };
+    let pares = [
+        (&esperada.sha256, somas.comprimida),
+        (&ficha.imagem.sha256, somas.original),
+    ];
+    let defeitos = pares
+        .into_iter()
+        .filter(|(esperado, encontrado)| *esperado != encontrado)
+        .map(|(esperado, encontrado)| Defeito::Sha256 {
+            esperado: esperado.clone(),
+            encontrado,
+        })
+        .collect();
+    Ok((Laudo { defeitos }, Some(imagem)))
+}
+
+fn conferir_vhdx(
     mut arquivo: Box<dyn Fonte>,
     ficha: &Ficha,
     progresso: Progresso<'_>,
@@ -89,7 +162,15 @@ pub fn conferir(
         });
     }
 
-    match abrir_por_dentro(arquivo, ficha) {
+    laudo_de_dentro(arquivo, ficha, defeitos)
+}
+
+fn laudo_de_dentro(
+    vhdx: impl Fonte,
+    ficha: &Ficha,
+    mut defeitos: Vec<Defeito>,
+) -> Resultado<Laudo> {
+    match abrir_por_dentro(vhdx, ficha) {
         Ok(mais) => defeitos.extend(mais),
         Err(e @ Erro::Leitura { .. }) => return Err(e),
         Err(e) => defeitos.push(Defeito::Estrutura(e)),
@@ -98,8 +179,8 @@ pub fn conferir(
 }
 
 /// C-2: a tabela de partições e os volumes NTFS abrem a partir da imagem.
-fn abrir_por_dentro(arquivo: Box<dyn Fonte>, ficha: &Ficha) -> Resultado<Vec<Defeito>> {
-    let mut imagem = Leitor::abrir(arquivo)?;
+fn abrir_por_dentro(vhdx: impl Fonte, ficha: &Ficha) -> Resultado<Vec<Defeito>> {
+    let mut imagem = Leitor::abrir(vhdx)?;
     let setor = imagem.geometria.setor_logico;
     let gpt = gpt::ler(&mut imagem, setor)?;
 

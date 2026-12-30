@@ -2,9 +2,9 @@
 //! definitivo (B-7 e B-10).
 
 use crate::conferencia::{Laudo, conferir};
-use crate::copia::copiar;
+use crate::copia::{Copiada, copiar};
 use crate::erro::{Erro, Resultado};
-use crate::ficha::{self, Ficha};
+use crate::ficha::{self, Ficha, Forma};
 use crate::fonte::Fonte;
 use crate::plano::{Alcance, Foto, Origem, Plano, Sistema};
 use crate::vhdx::TAM_BLOCO;
@@ -25,6 +25,7 @@ pub trait Ambiente {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Etapa {
     Copiando,
+    Descompactando,
     Conferindo,
 }
 
@@ -35,6 +36,8 @@ pub struct Pedido<'a> {
     pub modelo: &'a str,
     pub criada_em: &'a str,
     pub programa: &'a str,
+    /// O que [`crate::copia::estimar`] disse. O tamanho certo só se sabe no fim.
+    pub tamanho_estimado: u64,
 }
 
 #[derive(Debug)]
@@ -62,30 +65,20 @@ pub fn criar(
     progresso: &mut dyn FnMut(Etapa, u64, u64),
     cancelar: &AtomicBool,
 ) -> Resultado<Feito> {
-    let final_ = pedido.pasta.join(format!("{}.vhdx", pedido.nome));
-    let parcial = pedido.pasta.join(format!("{}.vhdx.parcial", pedido.nome));
-    let reprovada = pedido.pasta.join(format!("{}.vhdx.reprovada", pedido.nome));
+    let com = |fim: &str| pedido.pasta.join(format!("{}{fim}", pedido.nome));
+    let final_ = com(".vhdx.zst");
+    let parcial = com(".vhdx.zst.parcial");
+    let reprovada = com(".vhdx.zst.reprovada");
     let caminho_ficha = Ficha::caminho(&final_);
-    for c in [&final_, &caminho_ficha, &reprovada] {
-        if c.try_exists().map_err(Erro::Gravacao)? {
-            return Err(Erro::JaExiste(c.clone()));
-        }
-    }
+    // A mesma imagem sem compressão dividiria a ficha com esta.
+    recusar_existentes(&[&final_, &com(".vhdx"), &caminho_ficha, &reprovada])?;
+    exigir_espaco(ambiente, pedido.pasta, pedido.tamanho_estimado)?;
 
-    let precisa = plano.tamanho_do_arquivo() + FOLGA;
-    let livre = ambiente
-        .espaco_livre(pedido.pasta)
-        .map_err(Erro::Gravacao)?;
-    if livre < precisa {
-        return Err(Erro::SemEspaco { precisa, livre });
-    }
-
-    let arquivo = criar_novo(&parcial)?;
+    let mut arquivo = criar_novo(&parcial)?;
     // Daqui em diante, qualquer saída antes da aprovação apaga o parcial.
     let mut descarte = Descarte(vec![parcial.clone()]);
 
-    let mut arquivo = arquivo;
-    let sha256 = copiar(
+    let copiada = copiar(
         plano,
         disco,
         &mut fotos,
@@ -98,10 +91,11 @@ pub fn criar(
     drop(fotos);
     ao_copiar()?;
 
-    let ficha = montar_ficha(pedido, plano, sha256);
+    let ficha = montar_ficha(pedido, plano, copiada);
     let laudo = conferir(
         ambiente.abrir_sem_cache(&parcial).map_err(Erro::Gravacao)?,
         &ficha,
+        Forma::Comprimida,
         &mut |a, b| progresso(Etapa::Conferindo, a, b),
         cancelar,
     )?;
@@ -118,19 +112,9 @@ pub fn criar(
         });
     }
 
-    let mut f = criar_novo(&caminho_ficha)?;
-    descarte.0.push(caminho_ficha);
-    f.write_all(ficha.para_texto().as_bytes())
-        .and_then(|()| f.sync_all())
-        .map_err(Erro::Gravacao)?;
-    drop(f);
+    gravar_ficha(&ficha, &caminho_ficha, &mut descarte)?;
     // Por último: enquanto o nome não muda, não existe imagem pronta.
-    ambiente
-        .renomear_sem_substituir(&parcial, &final_)
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => Erro::JaExiste(final_.clone()),
-            _ => Erro::Gravacao(e),
-        })?;
+    dar_o_nome(ambiente, &parcial, &final_)?;
     descarte.0.clear();
     Ok(Feito {
         imagem: final_,
@@ -139,7 +123,42 @@ pub fn criar(
     })
 }
 
-fn criar_novo(caminho: &Path) -> Resultado<File> {
+pub(crate) fn recusar_existentes(caminhos: &[&PathBuf]) -> Resultado<()> {
+    for c in caminhos {
+        if c.try_exists().map_err(Erro::Gravacao)? {
+            return Err(Erro::JaExiste(c.to_path_buf()));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn exigir_espaco(ambiente: &dyn Ambiente, pasta: &Path, tamanho: u64) -> Resultado<()> {
+    let precisa = tamanho + FOLGA;
+    let livre = ambiente.espaco_livre(pasta).map_err(Erro::Gravacao)?;
+    if livre < precisa {
+        return Err(Erro::SemEspaco { precisa, livre });
+    }
+    Ok(())
+}
+
+pub(crate) fn gravar_ficha(ficha: &Ficha, em: &Path, descarte: &mut Descarte) -> Resultado<()> {
+    let mut f = criar_novo(em)?;
+    descarte.0.push(em.to_owned());
+    f.write_all(ficha.para_texto().as_bytes())
+        .and_then(|()| f.sync_all())
+        .map_err(Erro::Gravacao)
+}
+
+pub(crate) fn dar_o_nome(ambiente: &dyn Ambiente, de: &Path, para: &Path) -> Resultado<()> {
+    ambiente
+        .renomear_sem_substituir(de, para)
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => Erro::JaExiste(para.to_owned()),
+            _ => Erro::Gravacao(e),
+        })
+}
+
+pub(crate) fn criar_novo(caminho: &Path) -> Resultado<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -150,7 +169,7 @@ fn criar_novo(caminho: &Path) -> Resultado<File> {
         })
 }
 
-fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, sha256: String) -> Ficha {
+fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, copiada: Copiada) -> Ficha {
     let ntfs = |a: Alcance, s: Sistema| s == Sistema::Ntfs && a == Alcance::EmUso;
     Ficha {
         versao_da_ficha: ficha::VERSAO,
@@ -166,8 +185,13 @@ fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, sha256: String) -> Ficha {
             tamanho_do_arquivo: plano.tamanho_do_arquivo(),
             tamanho_do_bloco: TAM_BLOCO,
             blocos: plano.blocos.len() as u64,
-            sha256,
+            sha256: copiada.sha256_do_vhdx,
         },
+        comprimida: Some(ficha::Comprimida {
+            formato: "zstd".to_owned(),
+            tamanho_do_arquivo: copiada.gravada.tamanho,
+            sha256: copiada.gravada.sha256,
+        }),
         particoes: plano
             .particoes
             .iter()
@@ -185,7 +209,7 @@ fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, sha256: String) -> Ficha {
 }
 
 /// Apaga o que sobrou de uma tentativa que não terminou.
-struct Descarte(Vec<PathBuf>);
+pub(crate) struct Descarte(pub(crate) Vec<PathBuf>);
 
 impl Drop for Descarte {
     fn drop(&mut self) {
