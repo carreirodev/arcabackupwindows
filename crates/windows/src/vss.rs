@@ -8,6 +8,7 @@
 //! O comando `vssadmin create shadow` faria parecido, mas só existe no Windows
 //! Server. A interface usada aqui existe em todas as edições, inclusive a Home.
 
+use crate::com;
 use crate::sistema::*;
 use crate::volume::Volume;
 use arca_motor::fonte::Fonte;
@@ -15,8 +16,7 @@ use std::ffi::c_void;
 use std::fs::File;
 use std::io;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{RPC_E_TOO_LATE, SysFreeString};
-use windows_sys::Win32::System::Com::*;
+use windows_sys::Win32::Foundation::SysFreeString;
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_ALLOW_EXTENDED_DASD_IO, GET_LENGTH_INFORMATION, IOCTL_DISK_GET_LENGTH_INFO,
 };
@@ -185,39 +185,12 @@ fn verificar_hr(passo: &'static str, hr: HRESULT) -> R<()> {
     }
 }
 
-/// Prepara o COM para este processo, como a documentação do VSS pede.
-fn iniciar_com() -> R<()> {
-    // SAFETY: parâmetros nulos são os documentados.
-    unsafe {
-        verificar_hr(
-            "CoInitializeEx",
-            CoInitializeEx(null(), COINIT_MULTITHREADED as u32),
-        )?;
-        let hr = CoInitializeSecurity(
-            null_mut(),
-            -1,
-            null(),
-            null(),
-            RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
-            RPC_C_IMP_LEVEL_IDENTIFY,
-            null(),
-            EOAC_NONE as u32,
-            null(),
-        );
-        // Só pode ser feito uma vez por processo; na segunda já está pronto.
-        if hr == RPC_E_TOO_LATE {
-            return Ok(());
-        }
-        verificar_hr("CoInitializeSecurity", hr)
-    }
-}
-
 impl Fotos {
     /// Tira a foto de todos os volumes de uma vez.
     ///
     /// Cada volume precisa estar inteiro num pedaço só de disco.
     pub fn tirar(volumes: &[&Volume]) -> R<Self> {
-        iniciar_com()?;
+        com::iniciar().or_else(|(passo, hr)| verificar_hr(passo, hr))?;
         let mut vss = null_mut();
         // SAFETY: a função devolve um objeto COM, solto em `Drop`.
         verificar_hr("CreateVssBackupComponents", unsafe {

@@ -1,3 +1,4 @@
+use crate::protecao::Impedimento;
 use std::io;
 
 /// Por que um disco fica de fora (R-3 e R-4).
@@ -9,8 +10,8 @@ pub enum Recusa {
     DiscoDinamico,
     /// Partição que pertence ao Storage Spaces.
     StorageSpaces,
-    /// Partição com BitLocker. Na fase 0 é sempre recusada.
-    BitLocker { particao: u32 },
+    /// Partição com BitLocker num estado que não dá para copiar.
+    BitLocker { particao: u32, motivo: Impedimento },
     /// Setor lógico que o formato VHDX não representa.
     SetorNaoSuportado { bytes: u32 },
 }

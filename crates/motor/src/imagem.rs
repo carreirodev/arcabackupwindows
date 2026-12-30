@@ -179,7 +179,7 @@ fn montar_ficha(pedido: &Pedido<'_>, plano: &Plano, copiada: Copiada) -> Ficha {
             modelo: pedido.modelo.to_owned(),
             tamanho: plano.geometria.tamanho_disco,
             setor: plano.geometria.setor_logico,
-            origem_protegida: false,
+            origem_protegida: plano.particoes.iter().any(|p| p.protegida),
         },
         imagem: ficha::Imagem {
             tamanho_do_arquivo: plano.tamanho_do_arquivo(),

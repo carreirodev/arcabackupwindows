@@ -6,8 +6,10 @@
 #![cfg(windows)]
 
 pub mod ambiente;
+mod com;
 pub mod disco;
 pub mod energia;
+pub mod protecao;
 mod sistema;
 pub mod volume;
 pub mod vss;

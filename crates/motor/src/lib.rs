@@ -20,6 +20,7 @@ pub mod gpt;
 pub mod imagem;
 pub mod ntfs;
 pub mod plano;
+pub mod protecao;
 pub mod vhdx;
 
 pub use erro::Erro;

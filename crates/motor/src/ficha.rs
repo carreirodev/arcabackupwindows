@@ -46,7 +46,7 @@ pub struct Disco {
     pub modelo: String,
     pub tamanho: u64,
     pub setor: u32,
-    /// K-6. Na fase 0 é sempre falso, porque disco protegido é recusado.
+    /// K-6. Alguma partição tinha BitLocker. A imagem não tem.
     pub origem_protegida: bool,
 }
 

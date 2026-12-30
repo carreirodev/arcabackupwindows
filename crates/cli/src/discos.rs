@@ -2,7 +2,9 @@ use crate::texto::tamanho;
 use crate::{Fim, Mensagem};
 use arca_motor::gpt::{self, Particao};
 use arca_motor::plano::{Sistema, identificar};
+use arca_motor::protecao::Estado;
 use arca_windows::disco::{self, Disco, DiscoFisico, Ligacao};
+use arca_windows::protecao::{self, Estados};
 use arca_windows::volume::{self, Volume};
 use arca_windows::{Falha, vss};
 
@@ -20,6 +22,9 @@ impl From<Falha> for Mensagem {
                 "O Windows não conseguiu tirar a foto do disco (código 0x{codigo:08X}, em {passo}).\n{}",
                 conselho_vss(codigo)
             ),
+            Falha::Protecao(causa) => {
+                format!("O Windows não disse se há BitLocker nos discos ({causa}).")
+            }
         })
     }
 }
@@ -42,9 +47,11 @@ fn conselho_vss(codigo: u32) -> &'static str {
 pub fn executar() -> Result<Fim, Mensagem> {
     let volumes = volume::listar()?;
     let do_windows = volume::disco_do_windows()?;
+    let estados = protecao::consultar();
+    let estados = estados.as_ref().ok();
     for d in disco::listar() {
         println!("{}", cabecalho(&d, do_windows));
-        match mostrar_particoes(&d, &volumes) {
+        match mostrar_particoes(&d, &volumes, estados) {
             Ok(()) => {}
             // Sem permissão, nenhum disco abre: dizer uma vez basta.
             Err(Problema::Falha(f @ Falha::SemPermissao { .. })) => return Err(f.into()),
@@ -75,7 +82,11 @@ enum Problema {
     Motor(arca_motor::Erro),
 }
 
-fn mostrar_particoes(d: &Disco, volumes: &[Volume]) -> Result<(), Problema> {
+fn mostrar_particoes(
+    d: &Disco,
+    volumes: &[Volume],
+    estados: Option<&Estados>,
+) -> Result<(), Problema> {
     if d.ligacao == Ligacao::Raid {
         println!("    Aviso: ligado em modo RAID. Se for RAID de verdade, o Arca não suporta.");
     }
@@ -97,8 +108,34 @@ fn mostrar_particoes(d: &Disco, volumes: &[Volume]) -> Result<(), Problema> {
             tipo(p),
             tamanho(p.tamanho),
         );
+        let estado = v.and_then(|v| estados?.de(v));
+        if bitlocker
+            || !matches!(
+                estado,
+                None | Some(Estado::Decifrado | Estado::Desconhecido)
+            )
+        {
+            println!("       {}", situacao(estado));
+        }
     }
     Ok(())
+}
+
+/// O estado do BitLocker de uma partição, e se dá para copiar (K-1).
+pub fn situacao(e: Option<Estado>) -> &'static str {
+    match e {
+        Some(Estado::Cifrado { ligada: true }) => "BitLocker ligado, e a unidade está destravada",
+        Some(Estado::Cifrado { ligada: false }) => {
+            "criptografada, mas com a proteção suspensa ou ainda não ativada"
+        }
+        Some(Estado::EmAndamento) => {
+            "criptografia ou descriptografia em andamento: o Arca não copia agora"
+        }
+        Some(Estado::Travado) => "travada pelo BitLocker: o Arca não copia enquanto não destravar",
+        Some(Estado::Decifrado | Estado::Desconhecido) | None => {
+            "o Windows não disse o estado do BitLocker"
+        }
+    }
 }
 
 pub fn volume_da_particao<'a>(
@@ -106,11 +143,12 @@ pub fn volume_da_particao<'a>(
     disco: u32,
     p: &Particao,
 ) -> Option<&'a Volume> {
-    volumes.iter().find(|v| {
-        v.pedacos
-            .iter()
-            .any(|x| x.disco == disco && x.inicio == p.inicio)
-    })
+    volumes.iter().find(|v| comeca_em(v, disco, p))
+}
+
+pub fn comeca_em(v: &Volume, disco: u32, p: &Particao) -> bool {
+    let mut pedacos = v.pedacos.iter();
+    pedacos.any(|x| x.disco == disco && x.inicio == p.inicio)
 }
 
 pub fn tipo(p: &Particao) -> &'static str {

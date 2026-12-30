@@ -14,6 +14,7 @@ use arca_motor::gpt;
 use arca_motor::imagem::{Ambiente, Etapa, Feito, Pedido, criar};
 use arca_motor::ntfs::Motivo;
 use arca_motor::plano::{Alcance, Foto, Origem, Plano, montar};
+use arca_motor::protecao::Impedimento;
 use arca_motor::vhdx::{Geometria, TAM_BLOCO};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -571,29 +572,84 @@ fn discos_fora_do_suportado_sao_recusados() {
         recusa(com_tipo("e75caf8f-f680-4cee-afa3-b001e56efc2d"), 512),
         Erro::NaoSuportado(Recusa::StorageSpaces)
     ));
+}
 
-    let mut cifrado = disco_de_windows(512, &[]);
-    let boot = INICIO_WINDOWS as usize + 3;
-    cifrado[boot..boot + 8].copy_from_slice(b"-FVE-FS-");
-    assert!(matches!(
-        recusa(cifrado, 512),
-        Erro::NaoSuportado(Recusa::BitLocker { particao: 3 })
-    ));
+/// Um disco em que a partição do Windows está cifrada: tudo nela é 0xEE, menos
+/// a assinatura do BitLocker.
+fn disco_cifrado() -> Vec<u8> {
+    let mut d = disco_de_windows(512, &[]);
+    let ini = INICIO_WINDOWS as usize;
+    d[ini..ini + 64 * MB as usize].fill(0xEE);
+    d[ini + 3..ini + 11].copy_from_slice(b"-FVE-FS-");
+    d
+}
+
+fn foto_do_windows(volume: Vec<u8>) -> [Foto; 1] {
+    [Foto {
+        inicio_particao: INICIO_WINDOWS,
+        fonte: Box::new(volume),
+    }]
+}
+
+/// K-2, K-5 e K-6.
+#[test]
+fn bitlocker_vem_todo_da_foto_e_sai_decifrado() {
+    // Num, o mapa diz o que está em uso; no outro, o mapa não abre e a partição
+    // é copiada inteira. Nenhum pode tocar no que está cifrado no disco.
+    let bom = ntfs_minimo(64 * MB, &[1000..1002], 0x44);
+    let mut sem_mapa = bom.clone();
+    sem_mapa[4 * 4096 + 6 * 1024] = b'X';
+    for (volume, alcance) in [
+        (bom, Alcance::EmUso),
+        (sem_mapa, Alcance::InteiraPorFalta(Motivo::RegistroDaMft)),
+    ] {
+        let mut disco = disco_cifrado();
+        let mut fotos = foto_do_windows(volume.clone());
+        let plano = planejar(&mut disco, 512, &mut fotos).unwrap();
+        assert!(plano.particoes[2].protegida);
+        assert_eq!(plano.particoes[2].alcance, alcance);
+        assert_eq!(plano.particoes.iter().filter(|p| p.protegida).count(), 1);
+        let pasta = Pasta::nova();
+        let feito = criar(
+            &pedido(&pasta),
+            &plano,
+            &mut disco,
+            fotos.into(),
+            &FARTO,
+            || Ok(()),
+            &mut |_, _, _| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(feito.laudo.aprovada());
+        assert!(feito.ficha.disco.origem_protegida);
+
+        let mut l = abrir_imagem(&feito.imagem);
+        let copia = ler_trecho(&mut l, INICIO_WINDOWS, 64 << 20).unwrap();
+        assert!(!copia.contains(&0xEE), "veio dado cifrado do disco");
+        assert!(copia[..512] == volume[..512]);
+        assert!(copia[1000 * 4096..1002 * 4096].iter().all(|b| *b == 0x44));
+    }
 }
 
 #[test]
-fn bitlocker_e_recusado_mesmo_quando_ha_foto_legivel() {
-    let mut cifrado = disco_de_windows(512, &[]);
-    let boot = INICIO_WINDOWS as usize + 3;
-    cifrado[boot..boot + 8].copy_from_slice(b"-FVE-FS-");
-    let mut fotos = [Foto {
-        inicio_particao: INICIO_WINDOWS,
-        fonte: Box::new(ntfs_minimo(64 * MB, &[], 0x44)),
-    }];
-    assert!(matches!(
-        planejar(&mut cifrado, 512, &mut fotos),
-        Err(Erro::NaoSuportado(Recusa::BitLocker { .. }))
-    ));
+fn bitlocker_sem_foto_decifrada_e_recusado() {
+    let recusado = |fotos: &mut [Foto]| {
+        let r = planejar(&mut disco_cifrado(), 512, fotos);
+        assert!(matches!(
+            r,
+            Err(Erro::NaoSuportado(Recusa::BitLocker {
+                particao: 3,
+                motivo: Impedimento::SemFoto
+            }))
+        ));
+    };
+    recusado(&mut []);
+    // Uma foto que continua cifrada não serve.
+    let mut cifrada = ntfs_minimo(64 * MB, &[], 0x44);
+    cifrada[3..11].copy_from_slice(b"-FVE-FS-");
+    recusado(&mut foto_do_windows(cifrada));
+    recusado(&mut foto_do_windows(vec![0; 64 << 20]));
 }
 
 #[test]

@@ -25,31 +25,7 @@ $origem = Join-Path $Trabalho 'origem.vhdx'
 $imagens = Join-Path $Trabalho 'imagens'
 New-Item -ItemType Directory $imagens | Out-Null
 
-function Passo($t) { Write-Host "`n=== $t" -ForegroundColor Cyan }
-function Exigir($condicao, $t) {
-    if (-not $condicao) { throw "FALHOU: $t" }
-    Write-Host "ok: $t"
-}
-function Rodar([int] $esperado, [string[]] $argumentos) {
-    Write-Host "> arca $($argumentos -join ' ')"
-    & $Arca @argumentos 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable saida | Out-Host
-    Exigir ($LASTEXITCODE -eq $esperado) "codigo de saida $esperado"
-    # Sem isto, o codigo do arca viraria o codigo do script.
-    $global:LASTEXITCODE = 0
-    return ($saida -join "`n")
-}
-function Sombras { @(Get-CimInstance Win32_ShadowCopy).Count }
-function Resumos($raiz) {
-    $r = @{}
-    Get-ChildItem $raiz -Recurse -File | ForEach-Object {
-        $r[$_.FullName.Substring($raiz.Length)] = (Get-FileHash $_.FullName).Hash
-    }
-    return $r
-}
-function Montar($arquivo, $acesso) {
-    $d = Mount-DiskImage $arquivo -Access $acesso -StorageType VHDX -NoDriveLetter -PassThru
-    return (Get-DiskImage -DevicePath $d.DevicePath).Number
-}
+. $PSScriptRoot\comum.ps1
 
 Passo "Disco de origem, setor de $Setor"
 if ($Setor -eq 512) {
