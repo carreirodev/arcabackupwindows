@@ -140,38 +140,46 @@ $estado = {
         Where-Object DriveLetter -eq 'C:'
     "$($v.ConversionStatus)/$($v.ProtectionStatus)"
 }
-# O recurso foi ligado com o Windows desligado, e pode faltar um reinicio.
-$recurso = Dentro 'ArcaProva' { "$((Get-WindowsOptionalFeature -Online -FeatureName BitLocker).State)" }
-Write-Host "recurso BitLocker: $recurso"
-if ($recurso -ne 'Enabled') {
+# Logo depois de instalado, o Windows diz que o TPM esta pronto, mas ainda nao
+# tomou posse dele, e o BitLocker recusa.
+foreach ($i in 1..3) {
+    $tpm = Dentro 'ArcaProva' {
+        $ErrorActionPreference = 'Continue'
+        $texto = ''
+        if (-not (Get-Tpm).TpmOwned) { $texto = Initialize-Tpm 2>&1 | Out-String }
+        $t = Get-Tpm
+        [pscustomobject]@{ Texto = $texto; Pronto = $t.TpmReady -and $t.TpmOwned }
+    }
+    Write-Host "TPM pronto e com dono: $($tpm.Pronto) $($tpm.Texto)"
+    if ($tpm.Pronto) { break }
     Stop-VM -Name 'ArcaProva' -Force
     Start-VM -Name 'ArcaProva'
     Esperar-Windows 'ArcaProva' 10
     Dentro 'ArcaProva' $ligarDestino
 }
-$saida = Dentro 'ArcaProva' {
+Exigir $tpm.Pronto 'TPM pronto e com dono'
+$bde = Dentro 'ArcaProva' {
     $ErrorActionPreference = 'Continue'
-    Get-WindowsOptionalFeature -Online -FeatureName BitLocker | Format-List FeatureName, State
-    $fim = (Get-Date).AddMinutes(2)
-    while (-not (Get-Tpm).TpmReady -and (Get-Date) -lt $fim) { Start-Sleep 5 }
-    Get-Tpm | Format-List TpmPresent, TpmReady, TpmEnabled, TpmActivated, TpmOwned
-    manage-bde -protectors -add C: -tpm 2>&1
-    manage-bde -on C: -RecoveryPassword -UsedSpaceOnly -SkipHardwareTest 2>&1
-    Start-Sleep 5
-    manage-bde -status C: 2>&1
-} | Out-String
-# A chave de recuperacao do disco de teste nao aparece nem aqui.
-Write-Host ($saida -replace '\d{6}(-\d{6})+', '(chave)')
-$fim = (Get-Date).AddMinutes(5)
+    $texto = manage-bde -protectors -add C: -tpm 2>&1 | Out-String
+    if (-not $LASTEXITCODE) {
+        $texto += manage-bde -on C: -RecoveryPassword -UsedSpaceOnly -SkipHardwareTest 2>&1 | Out-String
+    }
+    [pscustomobject]@{ Texto = $texto; Codigo = $LASTEXITCODE }
+}
+# A chave de recuperacao nao aparece, nem sendo de um disco descartavel.
+Write-Host ($bde.Texto -replace '\d{6}(-\d{6})+', '(chave)')
+Exigir ($bde.Codigo -eq 0) 'o Windows aceitou ligar o BitLocker'
+$fim = (Get-Date).AddMinutes(15)
 while ((Dentro 'ArcaProva' $estado) -ne '1/1' -and (Get-Date) -lt $fim) { Start-Sleep 5 }
-Write-Host "estado: $(Dentro 'ArcaProva' $estado)"
+Write-Host "estado do BitLocker: $(Dentro 'ArcaProva' $estado)"
 Exigir ((Dentro 'ArcaProva' $estado) -eq '1/1') 'C: cifrado, com a protecao ligada'
 
 # O que o Arca escreve sai em UTF-8; aqui so interessa o texto sem acento.
 $arca = {
     param($argumentos)
     $ErrorActionPreference = 'Continue'
-    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    # Sem janela, como aqui, o Windows pode recusar a troca. Nao faz falta.
+    try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
     $lista = [string[]] $argumentos
     $saida = '' | & C:\arca\arca.exe @lista 2>&1 | ForEach-Object { "$_" }
     [pscustomobject]@{ Codigo = $LASTEXITCODE; Saida = $saida -join "`n" }
