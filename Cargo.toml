@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/motor", "crates/windows", "crates/cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# Trocaria `chunks_exact(32)` por uma forma mais difícil de ler.
+chunks_exact_to_as_chunks = "allow"
+
+# Os testes passam o tempo somando e comprimindo, em código que não é nosso.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"

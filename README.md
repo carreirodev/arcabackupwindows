@@ -3,5 +3,65 @@
 Programa para Windows que copia o disco inteiro do computador para um arquivo,
 **sem reiniciar**, e confere se a cópia ficou fiel.
 
-> **Fase 0: prova da ideia.** Por enquanto o Arca só funciona por comandos e
-> **ainda não restaura**. Não use como único backup.
+> **Fase 1 em andamento.** O Arca copia, confere, e o Windows da cópia inicia numa
+> máquina virtual. Ele ainda só funciona por comandos e **ainda não restaura**.
+> Não use como único backup.
+
+## Comandos
+
+Abra o Terminal como administrador (menu Iniciar, procure por Terminal, botão
+direito, "Executar como administrador").
+
+Ver os discos do computador, sem alterar nada:
+
+```
+arca discos
+```
+
+Copiar o disco do Windows para uma pasta num disco externo:
+
+```
+arca backup --para E:\Imagens
+```
+
+A imagem é comprimida: ocupa cerca de metade do que está em uso no disco.
+
+Conferir de novo uma imagem antiga:
+
+```
+arca conferir "E:\Imagens\Arca 2026-12-30 14-00-00.vhdx.zst"
+```
+
+Criar o `.vhdx` comum, que o Windows e o Hyper-V abrem sem o Arca:
+
+```
+arca descompactar "E:\Imagens\Arca 2026-12-30 14-00-00.vhdx.zst"
+```
+
+Se um dia o Arca não existir mais, o programa livre `zstd` faz o mesmo:
+`zstd -d arquivo.vhdx.zst`. O formato é o "seekable format" do próprio zstd.
+
+## O que esta versão recusa
+
+Disco MBR, BIOS antiga, disco dinâmico, Storage Spaces, disco com BitLocker, e
+destino em rede, em FAT32 ou no mesmo disco da origem.
+
+## O que foi testado, e onde
+
+| Onde | O quê |
+|---|---|
+| Linux, a cada envio | O motor contra ferramentas de outros autores: `mkntfs`, `ntfs-3g`, `sgdisk`, `qemu-img` e `zstd` |
+| Windows Server, a cada envio | O caminho inteiro com foto, sobre discos virtuais descartáveis ([testes/prova-windows.ps1](testes/prova-windows.ps1)) |
+| Windows Pro, disco físico | Um backup completo do disco do Windows em uso, de 191 GB: aprovado, e aprovado de novo depois do teste abaixo (30/12/2026) |
+| Hyper-V no Windows Pro | O Windows dessa imagem iniciou até a tela de entrada, sem rede ([testes/iniciar-imagem.ps1](testes/iniciar-imagem.ps1)) |
+| Imagem comprimida num disco físico | Ainda não: os dois testes acima foram com a imagem sem compressão da fase 0 |
+| Windows Home | Ainda não |
+| Devolver uma imagem a um disco | Ainda não: a restauração não existe |
+
+## Como o código está dividido
+
+| Pasta | Papel |
+|---|---|
+| `crates/motor` | GPT, NTFS, VHDX, cópia, compressão e conferência. Não conhece o Windows |
+| `crates/windows` | Discos, volumes e fotos do Windows. Só abre dispositivos para leitura |
+| `crates/cli` | Os comandos e as frases |

@@ -1,0 +1,69 @@
+name: Testes
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  motor:
+    name: Motor (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y ntfs-3g gdisk qemu-utils zstd
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  windows:
+    name: Windows, testes
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  prova:
+    name: Windows, ponta a ponta, setor de ${{ matrix.setor }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        setor: [512, 4096]
+    env:
+      # O programa não depende de nenhuma DLL que precise ser instalada antes.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --bin arca --example disco_vazio
+      - name: Prova
+        shell: pwsh
+        run: testes\prova-windows.ps1 -Arca target\release\arca.exe -DiscoVazio target\release\examples\disco_vazio.exe -Trabalho C:\prova -Setor ${{ matrix.setor }}
+      - if: matrix.setor == 512
+        uses: actions/upload-artifact@v7
+        with:
+          name: arca-windows
+          path: target/release/arca.exe
+
+  maquina-virtual:
+    name: Windows, roteiro da máquina virtual
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --example disco_vazio
+      - shell: pwsh
+        run: testes\prova-maquina-virtual.ps1 -DiscoVazio target\debug\examples\disco_vazio.exe -Trabalho C:\prova

@@ -1,0 +1,9 @@
+/target
+*.vhdx
+*.parcial
+*.reprovada
+
+# Este repositório é público. Imagem, ficha e saída de comandos de um
+# computador real não entram aqui.
+*.ficha.txt
+/local/
