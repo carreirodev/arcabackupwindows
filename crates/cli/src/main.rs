@@ -47,11 +47,13 @@ Arca: copia o disco inteiro para um arquivo, com o Windows ligado.
   arca discos
       Mostra os discos do computador. Não altera nada.
 
-  arca backup --para PASTA [--disco N] [--nome NOME] [--sim]
+  arca backup --para PASTA [--disco N] [--nome NOME] [--sim] [--sem-criptografia]
       Copia um disco para uma imagem comprimida dentro de PASTA e confere a
       imagem.
       Sem --disco, copia o disco do Windows.
       Com --sim, não pede confirmação.
+      Um disco com BitLocker vira uma imagem sem criptografia. O Arca pergunta se
+      pode; com --sem-criptografia, você já responde que sim.
 
   arca conferir IMAGEM.vhdx.zst
       Relê uma imagem inteira e diz se ela continua fiel. Também aceita .vhdx.
@@ -75,6 +77,10 @@ fn main() -> ExitCode {
     if ctrlc::set_handler(|| CANCELAR.store(true, Ordering::Relaxed)).is_err() {
         eprintln!("Aviso: o Ctrl+C vai interromper o programa sem limpar o arquivo parcial.");
     }
+    // Só `ajuda` e `discos` são rápidos demais para isto importar. Se falhar, o
+    // Arca funciona igual, só cede menos a vez.
+    #[cfg(windows)]
+    let _ = arca_windows::prioridade::do_processador();
     let r = match comando {
         Comando::Ajuda => {
             print!("{AJUDA}");

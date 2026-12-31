@@ -203,6 +203,10 @@ fn do_caminho(caminho: &str) -> io::Result<Volume> {
     consultar(&estreita(&nome))
 }
 
+pub(crate) fn da_pasta(pasta: &Path) -> io::Result<Volume> {
+    do_caminho(pasta.to_str().ok_or(io::ErrorKind::InvalidFilename)?)
+}
+
 /// Por que uma pasta não serve de destino (R-1 e R-2).
 #[derive(Debug)]
 pub enum RecusaDestino {

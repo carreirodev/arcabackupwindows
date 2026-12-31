@@ -21,6 +21,9 @@ pub enum Falha {
     /// Falha do serviço de fotos, com o código que ele devolveu.
     #[error("VSS, {passo}: 0x{codigo:08X}")]
     Vss { passo: &'static str, codigo: u32 },
+    /// O Windows não disse o estado do BitLocker.
+    #[error("BitLocker: {0}")]
+    Protecao(String),
 }
 
 impl Falha {

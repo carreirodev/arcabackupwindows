@@ -4,6 +4,7 @@ use crate::Mensagem;
 use arca_motor::Erro;
 use arca_motor::conferencia::Defeito;
 use arca_motor::erro::{DefeitoGpt, Local, Recusa};
+use arca_motor::protecao::Impedimento;
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::time::{Duration, Instant};
 
@@ -166,14 +167,31 @@ fn recusa(r: &Recusa) -> String {
             "Este disco faz parte dos Espaços de Armazenamento do Windows, que o Arca não copia."
                 .into()
         }
-        Recusa::BitLocker { particao } => format!(
-            "A partição {particao} está protegida pelo BitLocker ou pela Criptografia do\n\
-             dispositivo. Esta versão ainda não copia disco protegido. Não desligue a proteção\n\
-             só por causa do Arca: o suporte está previsto para a fase 1."
-        ),
+        Recusa::BitLocker { particao, motivo } => bitlocker(*particao, *motivo),
         Recusa::SetorNaoSuportado { bytes } => {
             format!("Este disco usa setor de {bytes} bytes, e o formato da imagem não aceita.")
         }
+    }
+}
+
+fn bitlocker(particao: u32, motivo: Impedimento) -> String {
+    match motivo {
+        Impedimento::Travada => format!(
+            "A partição {particao} está travada pelo BitLocker. Abra essa unidade no Explorador, com a\n\
+             senha ou a chave de recuperação, e repita."
+        ),
+        Impedimento::EmAndamento => format!(
+            "O Windows ainda está criptografando ou descriptografando a partição {particao}, ou parou no\n\
+             meio. Espere terminar e repita. Para acompanhar: manage-bde -status"
+        ),
+        Impedimento::SemEstado => format!(
+            "A partição {particao} parece ter BitLocker, mas não foi possível confirmar o estado dela\n\
+             com o Windows. Na dúvida, o Arca não copia. Reinicie o computador e tente de novo."
+        ),
+        Impedimento::SemFoto => format!(
+            "A partição {particao} tem BitLocker e o Windows não tira foto dela, porque não é NTFS. Sem a\n\
+             foto, a cópia sairia embaralhada e não serviria para nada."
+        ),
     }
 }
 

@@ -4,6 +4,7 @@ use crate::erro::{Erro, Local, Recusa, Resultado};
 use crate::fonte::{ALINHAMENTO, Fonte, Janela, ler_trecho};
 use crate::gpt::{Gpt, Particao};
 use crate::ntfs::{self, Motivo, Volume};
+use crate::protecao::{self, Impedimento};
 use crate::vhdx::{Geometria, TAM_BLOCO};
 
 /// Visão congelada de uma partição, criada antes do plano.
@@ -60,6 +61,8 @@ pub struct ParticaoNoPlano {
     pub particao: Particao,
     pub sistema: Sistema,
     pub origem: Origem,
+    /// Tem BitLocker no disco. Na imagem, sai decifrada.
+    pub protegida: bool,
     pub alcance: Alcance,
     pub bytes: u64,
 }
@@ -84,11 +87,6 @@ impl Plano {
     }
 }
 
-/// O setor de boot é de um volume cifrado pelo BitLocker?
-pub fn tem_bitlocker(setor_de_boot: &[u8]) -> bool {
-    setor_de_boot.get(3..11) == Some(b"-FVE-FS-")
-}
-
 fn sistema(setor_de_boot: &[u8]) -> Sistema {
     if ntfs::parece_ntfs(setor_de_boot) {
         Sistema::Ntfs
@@ -101,24 +99,15 @@ fn sistema(setor_de_boot: &[u8]) -> Sistema {
     }
 }
 
-/// O que há no começo de uma partição, lido direto do disco.
+/// O que há no começo de uma partição, lido direto do disco, e se ela tem
+/// BitLocker. Com BitLocker, só a foto sabe o sistema de arquivos.
 pub fn identificar(disco: &mut dyn Fonte, p: &Particao) -> Resultado<(Sistema, bool)> {
     let boot = ler_trecho(disco, p.inicio, 512).map_err(|causa| Erro::Leitura {
         local: Local::Disco,
         pos: p.inicio,
         causa,
     })?;
-    Ok((sistema(&boot), tem_bitlocker(&boot)))
-}
-
-/// Recusa o disco se alguma partição estiver protegida (R-4; na fase 0, sempre).
-pub fn recusar_bitlocker(disco: &mut dyn Fonte, gpt: &Gpt) -> Resultado<()> {
-    for p in &gpt.particoes {
-        if identificar(disco, p)?.1 {
-            return Err(Erro::NaoSuportado(Recusa::BitLocker { particao: p.indice }));
-        }
-    }
-    Ok(())
+    Ok((sistema(&boot), protecao::no_setor(&boot)))
 }
 
 pub fn montar(
@@ -127,8 +116,6 @@ pub fn montar(
     fotos: &mut [Foto],
     geometria: Geometria,
 ) -> Resultado<Plano> {
-    recusar_bitlocker(disco, gpt)?;
-
     let mut extensoes = vec![Extensao {
         inicio: 0,
         tamanho: gpt.fim_da_principal,
@@ -139,6 +126,7 @@ pub fn montar(
 
     for p in &gpt.particoes {
         let foto = fotos.iter().position(|f| f.inicio_particao == p.inicio);
+        let (_, protegida) = identificar(disco, p)?;
         let (origem, local, base) = match foto {
             Some(i) => {
                 if fotos[i].fonte.tamanho() < p.tamanho {
@@ -160,6 +148,14 @@ pub fn montar(
             causa,
         })?;
         let sistema = sistema(&boot);
+        // K-5: no disco, esta partição está embaralhada. Sem uma foto que a
+        // mostre decifrada, não há o que copiar.
+        if protegida && (foto.is_none() || sistema != Sistema::Ntfs) {
+            return Err(Erro::NaoSuportado(Recusa::BitLocker {
+                particao: p.indice,
+                motivo: Impedimento::SemFoto,
+            }));
+        }
         let (alcance, trechos) = match sistema {
             Sistema::Ntfs => match em_uso(&mut janela, p.tamanho) {
                 Ok(t) => (Alcance::EmUso, t),
@@ -174,6 +170,7 @@ pub fn montar(
             particao: p.clone(),
             sistema,
             origem,
+            protegida,
             alcance,
             bytes: trechos.iter().map(|t| t.1).sum(),
         });

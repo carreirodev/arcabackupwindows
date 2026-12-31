@@ -6,6 +6,8 @@ pub struct PedidoDeBackup {
     pub disco: Option<u32>,
     pub nome: Option<String>,
     pub sim: bool,
+    /// A confirmação própria de K-3, que `sim` não substitui.
+    pub sem_criptografia: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,7 +51,8 @@ pub fn ler(args: impl Iterator<Item = String>) -> Result<Comando, String> {
 }
 
 fn backup(mut args: impl Iterator<Item = String>) -> Result<Comando, String> {
-    let (mut pasta, mut disco, mut nome, mut sim) = (None, None, None, false);
+    let (mut pasta, mut disco, mut nome) = (None, None, None);
+    let (mut sim, mut sem_criptografia) = (false, false);
     while let Some(a) = args.next() {
         let mut valor = || args.next().ok_or(format!("Falta o valor de {a}."));
         match a.as_str() {
@@ -69,6 +72,7 @@ fn backup(mut args: impl Iterator<Item = String>) -> Result<Comando, String> {
                 nome = Some(v);
             }
             "--sim" => sim = true,
+            "--sem-criptografia" => sem_criptografia = true,
             _ => return Err(format!("Não conheço a opção \"{a}\".")),
         }
     }
@@ -77,6 +81,7 @@ fn backup(mut args: impl Iterator<Item = String>) -> Result<Comando, String> {
         disco,
         nome,
         sim,
+        sem_criptografia,
     }))
 }
 
@@ -114,8 +119,22 @@ mod testes {
                 disco: Some(2),
                 nome: None,
                 sim: true,
+                sem_criptografia: false,
             })
         );
+    }
+
+    #[test]
+    fn sim_nao_vale_como_aceite_da_imagem_sem_criptografia() {
+        let aceite = |a: &[&str]| match l(a).unwrap() {
+            Comando::Backup(p) => (p.sim, p.sem_criptografia),
+            c => panic!("{c:?}"),
+        };
+        let base = ["backup", "--para", "x"];
+        assert_eq!(aceite(&base), (false, false));
+        assert_eq!(aceite(&[&base[..], &["--sim"]].concat()), (true, false));
+        let so = [&base[..], &["--sem-criptografia"]].concat();
+        assert_eq!(aceite(&so), (false, true));
     }
 
     #[test]

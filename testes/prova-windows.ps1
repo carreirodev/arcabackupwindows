@@ -25,31 +25,7 @@ $origem = Join-Path $Trabalho 'origem.vhdx'
 $imagens = Join-Path $Trabalho 'imagens'
 New-Item -ItemType Directory $imagens | Out-Null
 
-function Passo($t) { Write-Host "`n=== $t" -ForegroundColor Cyan }
-function Exigir($condicao, $t) {
-    if (-not $condicao) { throw "FALHOU: $t" }
-    Write-Host "ok: $t"
-}
-function Rodar([int] $esperado, [string[]] $argumentos) {
-    Write-Host "> arca $($argumentos -join ' ')"
-    & $Arca @argumentos 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable saida | Out-Host
-    Exigir ($LASTEXITCODE -eq $esperado) "codigo de saida $esperado"
-    # Sem isto, o codigo do arca viraria o codigo do script.
-    $global:LASTEXITCODE = 0
-    return ($saida -join "`n")
-}
-function Sombras { @(Get-CimInstance Win32_ShadowCopy).Count }
-function Resumos($raiz) {
-    $r = @{}
-    Get-ChildItem $raiz -Recurse -File | ForEach-Object {
-        $r[$_.FullName.Substring($raiz.Length)] = (Get-FileHash $_.FullName).Hash
-    }
-    return $r
-}
-function Montar($arquivo, $acesso) {
-    $d = Mount-DiskImage $arquivo -Access $acesso -StorageType VHDX -NoDriveLetter -PassThru
-    return (Get-DiskImage -DevicePath $d.DevicePath).Number
-}
+. $PSScriptRoot\comum.ps1
 
 Passo "Disco de origem, setor de $Setor"
 if ($Setor -eq 512) {
@@ -144,7 +120,9 @@ Exigir (-not (Test-Path (Join-Path $imagens 'morto.vhdx.zst'))) 'nao ha arquivo 
 $relogio = [Diagnostics.Stopwatch]::StartNew()
 while ((Sombras) -ne $antes -and $relogio.Elapsed.TotalMinutes -lt 15) { Start-Sleep 2 }
 Exigir ((Sombras) -eq $antes) "o Windows apagou a foto sozinho em $([int]$relogio.Elapsed.TotalSeconds) s"
-Remove-Item $parcial -ErrorAction SilentlyContinue
+$s = Rodar 4 @('backup', '--disco', "$n", '--para', $imagens) 'nao'
+Exigir ($s -match 'interrompido') 'o backup seguinte aponta o que sobrou'
+Remove-Item $parcial
 
 Passo 'Destino que enche no meio da copia'
 $tamanho = (Get-Item $imagem).Length

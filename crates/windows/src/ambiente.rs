@@ -1,9 +1,11 @@
 //! O que o motor pede ao sistema: reler do disco de verdade, renomear sem
 //! substituir e saber o espaço livre.
 
+use crate::prioridade;
 use crate::sistema::*;
 use crate::volume::espaco_livre;
 use arca_motor::fonte::{ALINHAMENTO, Buffer, Fonte};
+use arca_motor::gravacao::Destino;
 use arca_motor::imagem::Ambiente;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -25,8 +27,19 @@ impl Ambiente for Windows {
             .share_mode(FILE_SHARE_READ)
             .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN)
             .open(caminho)?;
+        let _ = prioridade::do_disco(&arquivo);
         let tamanho = arquivo.metadata()?.len();
         Ok(Box::new(SemCache { arquivo, tamanho }))
+    }
+
+    fn criar_sem_cache(&self, caminho: &Path) -> io::Result<Box<dyn Destino>> {
+        let arquivo = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(FILE_FLAG_NO_BUFFERING)
+            .open(caminho)?;
+        let _ = prioridade::do_disco(&arquivo);
+        Ok(Box::new(arquivo))
     }
 
     fn renomear_sem_substituir(&self, de: &Path, para: &Path) -> io::Result<()> {

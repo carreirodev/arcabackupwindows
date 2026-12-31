@@ -21,7 +21,8 @@ pub fn executar(imagem: &Path, pasta: Option<&Path>) -> Result<Fim, Mensagem> {
     conferir_destino(pasta, None).map_err(recusa_destino)?;
     println!(
         "Imagem de {}, disco {}\n\
-         O arquivo .vhdx terá {}. A imagem comprimida não é alterada nem apagada.\n",
+         O arquivo .vhdx terá {}. A imagem comprimida não é alterada nem apagada.\n\
+         Gravar tudo isso pode demorar bem mais que o backup. Para cancelar, aperte Ctrl+C.\n",
         ficha.criada_em,
         ficha.disco.modelo,
         tamanho(ficha.imagem.tamanho_do_arquivo)

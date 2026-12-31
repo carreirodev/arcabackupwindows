@@ -67,3 +67,15 @@ jobs:
       - run: cargo build --locked --example disco_vazio
       - shell: pwsh
         run: testes\prova-maquina-virtual.ps1 -DiscoVazio target\debug\examples\disco_vazio.exe -Trabalho C:\prova
+
+  bitlocker:
+    name: Windows, BitLocker
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --bin arca
+      - shell: pwsh
+        run: testes\prova-bitlocker.ps1 -Arca target\release\arca.exe -Trabalho C:\prova

@@ -1,19 +1,25 @@
 use crate::argumentos::PedidoDeBackup;
-use crate::discos::{avisos_da_foto, cabecalho, tipo, volume_da_particao};
+use crate::discos::{avisos_da_foto, cabecalho, comeca_em, situacao, tipo, volume_da_particao};
 use crate::texto::{Barra, tamanho};
 use crate::{CANCELAR, Fim, Mensagem, conferir};
 use arca_motor::Erro;
 use arca_motor::copia::estimar;
-use arca_motor::gpt::{self, Gpt};
-use arca_motor::imagem::{Ambiente, Etapa, Pedido, criar};
-use arca_motor::plano::{Alcance, montar, recusar_bitlocker};
+use arca_motor::erro::Recusa;
+use arca_motor::gpt::{self, Gpt, Particao};
+use arca_motor::imagem::{Ambiente, Etapa, Pedido, criar, sobras};
+use arca_motor::plano::{Alcance, identificar, montar};
+use arca_motor::protecao::{Estado, avaliar};
 use arca_motor::vhdx::Geometria;
+use arca_windows::Falha;
 use arca_windows::ambiente::Windows;
 use arca_windows::disco::{self, Disco, DiscoFisico, Ligacao};
 use arca_windows::energia::Acordado;
+use arca_windows::onedrive;
+use arca_windows::protecao::{self, Estados};
 use arca_windows::volume::{self, RecusaDestino, Volume};
 use arca_windows::vss::Fotos;
 use std::io::{self, Write};
+use std::path::Path;
 
 /// Tudo que muda no disco durante a cópia ocupa espaço nele, para a foto
 /// continuar igual. Estes limites são prudência, e não regra do Windows.
@@ -38,16 +44,27 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
         return Err("Este computador inicia no modo antigo (BIOS), que o Arca não suporta.".into());
     }
     if d.ligacao == Ligacao::StorageSpaces {
-        let r = arca_motor::erro::Recusa::StorageSpaces;
-        return Err(Erro::NaoSuportado(r).into());
+        return Err(Erro::NaoSuportado(Recusa::StorageSpaces).into());
     }
     let mut origem = DiscoFisico::abrir(&d)?;
     let g = gpt::ler(&mut origem, d.setor_logico)?;
-    recusar_bitlocker(&mut origem, &g)?;
-    let com_foto = volumes_com_foto(&volumes, &g, numero)?;
+    let estados = protecao::consultar();
+    let protegidas = particoes_protegidas(&mut origem, &g, &volumes, numero, &estados)?;
+    let com_foto = volumes_com_foto(&volumes, &g, numero, &protegidas)?;
     let destino = volume::conferir_destino(&p.pasta, Some(numero)).map_err(recusa_destino)?;
+    if !protegidas.is_empty() && p.sim && !p.sem_criptografia {
+        return Err(
+            "Este disco tem BitLocker, e a imagem dele sai sem criptografia. O --sim não\n\
+                    vale para isso: se você aceita, acrescente --sem-criptografia ao comando."
+                .into(),
+        );
+    }
 
-    mostrar_plano(&d, do_windows, &g, &volumes, &destino);
+    mostrar_plano(&d, do_windows, &g, &volumes, &protegidas, &destino);
+    let estado_do_destino = estados.as_ref().map(|e| e.de(&destino));
+    mostrar_protecao_do_destino(&estado_do_destino);
+    mostrar_onedrive(numero);
+    mostrar_sobras(&p.pasta);
     for v in &com_foto {
         let onde = v.caminhos.join(" ");
         if v.livre < LIVRE_MINIMO {
@@ -67,7 +84,18 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
             );
         }
     }
-    if !p.sim && !confirmar()? {
+    if !protegidas.is_empty() {
+        avisar_sem_criptografia(&protegidas);
+    }
+    // K-3: cada confirmação é uma pergunta.
+    let aceitou = (protegidas.is_empty()
+        || p.sem_criptografia
+        || perguntar(
+            "Se você aceita, digite as palavras \"sem criptografia\": ",
+            "sem criptografia",
+        )?)
+        && (p.sim || perguntar("Digite sim para começar: ", "sim")?);
+    if !aceitou {
         println!("Nada foi feito.");
         return Ok(Fim::Desistiu);
     }
@@ -166,9 +194,16 @@ pub fn executar(p: &PedidoDeBackup) -> Result<Fim, Mensagem> {
         println!(
             "Tamanho: {}\n\
              SHA-256: {}\n\n\
-             A imagem não é criptografada: quem pegar este disco lê tudo que há nela.",
+             {}",
             tamanho(c.tamanho_do_arquivo),
-            c.sha256
+            c.sha256,
+            match estado_do_destino {
+                Ok(Some(Estado::Cifrado { ligada: true })) => {
+                    "A imagem não é criptografada: quem a protege é o BitLocker do disco onde ela\n\
+                     está. Se você a copiar para outro lugar, ela vai aberta."
+                }
+                _ => "A imagem não é criptografada: quem pegar este disco lê tudo que há nela.",
+            }
         );
     }
     Ok(fim)
@@ -179,14 +214,113 @@ fn cancelado() -> Fim {
     Fim::Desistiu
 }
 
+/// As partições com BitLocker, ou a recusa se alguma não puder ser copiada (R-4).
+fn particoes_protegidas<'a>(
+    origem: &mut DiscoFisico,
+    g: &'a Gpt,
+    volumes: &[Volume],
+    disco: u32,
+    estados: &Result<Estados, Falha>,
+) -> Result<Vec<&'a Particao>, Mensagem> {
+    let mut lista = vec![];
+    for p in &g.particoes {
+        let (_, cifrada) = identificar(origem, p)?;
+        if let (true, Err(f)) = (cifrada, estados) {
+            println!("Aviso: o Windows não respondeu sobre o BitLocker ({f}).");
+        }
+        let v = volume_da_particao(volumes, disco, p);
+        let estado = v.and_then(|v| estados.as_ref().ok()?.de(v));
+        let ntfs = v.is_some_and(|v| v.sistema == "NTFS");
+        match avaliar(cifrada, estado, ntfs) {
+            Ok(false) => {}
+            Ok(true) => lista.push(p),
+            Err(motivo) => {
+                let particao = p.indice;
+                return Err(Erro::NaoSuportado(Recusa::BitLocker { particao, motivo }).into());
+            }
+        }
+    }
+    Ok(lista)
+}
+
+fn avisar_sem_criptografia(protegidas: &[&Particao]) {
+    let quais: Vec<_> = protegidas.iter().map(|p| p.indice.to_string()).collect();
+    println!(
+        "\nATENÇÃO: este disco tem BitLocker (partição {}).\n\
+         1. A imagem sai SEM criptografia. Quem puser a mão no arquivo lê tudo.\n\
+         2. O Windows restaurado dela volta SEM o BitLocker. Será preciso ativar de novo e\n\
+            guardar a chave de recuperação nova.\n\
+         O Arca não desliga nem altera o BitLocker deste disco.",
+        quais.join(", ")
+    );
+}
+
+/// K-4.
+fn mostrar_protecao_do_destino(estado: &Result<Option<Estado>, &Falha>) {
+    let texto = match estado {
+        Ok(Some(Estado::Cifrado { ligada: true })) => {
+            "O disco de destino está protegido pelo BitLocker. Guarde a chave de recuperação fora\n\
+             dele e fora deste computador: sem ela, ninguém abre o backup."
+                .to_owned()
+        }
+        Ok(Some(Estado::Decifrado)) => {
+            "O disco de destino não tem BitLocker: quem o pegar lê o backup. No Windows Pro dá\n\
+             para ativar. Guarde a chave de recuperação fora dele e fora deste computador."
+                .to_owned()
+        }
+        Ok(e) => format!("Disco de destino: {}.", situacao(*e)),
+        Err(f) => format!("Não foi possível saber se o disco de destino tem BitLocker ({f})."),
+    };
+    println!("\n{texto}");
+}
+
+/// B-11. Sem OneDrive, ou sem nada baixado, não diz nada.
+fn mostrar_onedrive(disco: u32) {
+    /// Abaixo disto, liberar espaço não muda a imagem.
+    const VALE_LIBERAR: u64 = 1 << 30;
+    let baixado = onedrive::baixado(disco);
+    if baixado == 0 {
+        return;
+    }
+    println!(
+        "\nOneDrive: os arquivos baixados neste disco ocupam {} e vão para a imagem.",
+        tamanho(baixado)
+    );
+    if baixado >= VALE_LIBERAR {
+        println!(
+            "Para deixá-los só na nuvem: espere o OneDrive terminar de sincronizar, clique com o\n\
+             botão direito na pasta dele, escolha \"Liberar espaço\" e repita este comando."
+        );
+    }
+}
+
+fn mostrar_sobras(pasta: &Path) {
+    // Se a pasta não abre, o backup vai dizer por quê.
+    for (arquivo, bytes) in sobras(pasta).unwrap_or_default() {
+        println!(
+            "\nAviso: há um resto de backup interrompido, de {}:\n\
+             {}\n\
+             Não serve para restaurar. Se nenhum outro backup estiver em andamento, apague-o.",
+            tamanho(bytes),
+            arquivo.display()
+        );
+    }
+}
+
 /// Os volumes que precisam de foto. Cada um tem que ser uma partição inteira;
 /// qualquer outra coisa é um arranjo que o Arca não entende.
 fn volumes_com_foto<'a>(
     volumes: &'a [Volume],
     g: &Gpt,
     disco: u32,
+    protegidas: &[&Particao],
 ) -> Result<Vec<&'a Volume>, Mensagem> {
-    let lista: Vec<_> = volumes.iter().filter(|v| v.precisa_de_foto()).collect();
+    // Volume protegido precisa de foto mesmo sem letra: no disco, está cifrado.
+    let protegido = |v: &Volume| protegidas.iter().any(|p| comeca_em(v, disco, p));
+    let lista: Vec<_> = volumes
+        .iter()
+        .filter(|v| v.precisa_de_foto() || protegido(v))
+        .collect();
     for v in &lista {
         let inteira = matches!(v.pedacos[..], [p] if p.disco == disco
             && g.particoes.iter().any(|x| x.inicio == p.inicio));
@@ -201,7 +335,14 @@ fn volumes_com_foto<'a>(
     Ok(lista)
 }
 
-fn mostrar_plano(d: &Disco, do_windows: u32, g: &Gpt, volumes: &[Volume], destino: &Volume) {
+fn mostrar_plano(
+    d: &Disco,
+    do_windows: u32,
+    g: &Gpt,
+    volumes: &[Volume],
+    protegidas: &[&Particao],
+    destino: &Volume,
+) {
     println!("O que será copiado:\n\n{}", cabecalho(d, do_windows));
     if d.ligacao == Ligacao::Raid {
         println!("    Aviso: ligado em modo RAID. Se for RAID de verdade, não continue.");
@@ -213,6 +354,7 @@ fn mostrar_plano(d: &Disco, do_windows: u32, g: &Gpt, volumes: &[Volume], destin
         let bytes = ntfs.map_or(p.tamanho, |v| v.total - v.livre.min(v.total));
         estimativa += bytes;
         let como = match v {
+            _ if protegidas.contains(&p) => "pela foto, só o que está em uso (BitLocker)",
             Some(v) if v.precisa_de_foto() => "pela foto, só o que está em uso",
             Some(v) if v.sistema == "NTFS" => "direto do disco, só o que está em uso",
             _ => "direto do disco, inteira",
@@ -237,14 +379,14 @@ fn mostrar_plano(d: &Disco, do_windows: u32, g: &Gpt, volumes: &[Volume], destin
     );
 }
 
-fn confirmar() -> Result<bool, Mensagem> {
-    print!("\nDigite sim para começar: ");
+fn perguntar(pergunta: &str, aceite: &str) -> Result<bool, Mensagem> {
+    print!("\n{pergunta}");
     let mut linha = String::new();
     io::stdout()
         .flush()
         .and_then(|()| io::stdin().read_line(&mut linha))
         .map_err(|e| format!("Não foi possível ler a resposta ({e})."))?;
-    Ok(linha.trim().eq_ignore_ascii_case("sim"))
+    Ok(linha.trim().eq_ignore_ascii_case(aceite))
 }
 
 pub fn recusa_destino(r: RecusaDestino) -> Mensagem {

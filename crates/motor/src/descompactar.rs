@@ -4,7 +4,7 @@ use crate::conferencia::{Laudo, conferir, percorrer};
 use crate::erro::{Erro, Local, Resultado};
 use crate::ficha::{Ficha, Forma};
 use crate::imagem::{
-    Ambiente, Descarte, Etapa, criar_novo, dar_o_nome, exigir_espaco, gravar_ficha,
+    Ambiente, Descarte, Etapa, criar_grande, dar_o_nome, exigir_espaco, gravar_ficha,
     recusar_existentes,
 };
 use std::io::Write;
@@ -49,7 +49,7 @@ pub fn descompactar(
             causa,
         })?;
 
-    let mut arquivo = criar_novo(&parcial)?;
+    let mut arquivo = criar_grande(ambiente, &parcial)?;
     let mut descarte = Descarte(vec![parcial.clone()]);
     let (laudo, _) = percorrer(
         origem,
@@ -61,8 +61,7 @@ pub fn descompactar(
     if !laudo.aprovada() {
         return Ok((final_, laudo));
     }
-    arquivo.sync_all().map_err(Erro::Gravacao)?;
-    drop(arquivo);
+    arquivo.terminar().map_err(Erro::Gravacao)?;
 
     let laudo = conferir(
         ambiente.abrir_sem_cache(&parcial).map_err(Erro::Gravacao)?,
